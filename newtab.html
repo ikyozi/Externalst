@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN" data-page="ntp">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title data-i18n>新标签页</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="icons/icon32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="icons/icon16.png" />
+    <script src="js/boot.js"></script>
+    <link rel="stylesheet" href="css/md.css" />
+    <link rel="stylesheet" href="css/settings.css" />
+    <link rel="stylesheet" href="css/newtab.css" />
+  </head>
+  <body>
+    <div id="wallpaper" class="wallpaper" aria-hidden="true">
+      <div class="wp-base"></div>
+      <div class="wp-full"></div>
+      <div class="wp-dim"></div>
+    </div>
+
+    <main id="stage" class="stage" data-state="idle">
+      <section id="hero" class="hero" aria-label="时间与日期" data-i18n-attrs="aria-label">
+        <time id="clock" class="clock" role="button" tabindex="0" title="打开设置" data-i18n-attrs="title"></time>
+        <div id="dateline" class="dateline">
+          <span id="date"></span>
+          <span id="lunar" class="lunar" hidden></span>
+          <span id="weather" class="weather" hidden></span>
+        </div>
+        <p id="quote" class="quote" hidden></p>
+      </section>
+
+      <div id="searchbox" class="searchbox glass">
+        <form id="searchForm" class="searchbar" role="search" autocomplete="off">
+          <span class="lead" aria-hidden="true"
+            ><svg class="ic" viewBox="0 0 24 24">
+              <path
+                d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"
+              /></svg
+          ></span>
+          <input
+            id="q"
+            type="text"
+            placeholder="搜索，或输入网址"
+            aria-label="搜索"
+            data-i18n-attrs="placeholder aria-label"
+            spellcheck="false"
+            autocomplete="off"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded="false"
+            aria-controls="suggest"
+            enterkeyhint="search"
+          />
+          <button id="clearBtn" type="button" class="icon-btn sm state" aria-label="清除" data-i18n-attrs="aria-label" hidden></button>
+          <button id="engineChip" type="button" class="engine-chip state" aria-haspopup="menu"></button>
+        </form>
+        <div id="progress" class="linear search-progress" hidden></div>
+        <div id="suggest" class="suggest" role="listbox" aria-label="搜索建议" data-i18n-attrs="aria-label" hidden></div>
+      </div>
+
+      <div id="panels" class="panels" aria-label="快捷面板" data-i18n-attrs="aria-label" hidden></div>
+    </main>
+
+    <div id="pingTip" class="ping-tip" role="tooltip" hidden></div>
+
+    <dialog id="welcome" class="md-dialog welcome" aria-labelledby="wlTitle"></dialog>
+
+    <script type="module" src="js/newtab.js"></script>
+  </body>
+</html>

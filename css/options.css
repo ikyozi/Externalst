@@ -1,0 +1,168 @@
+/* 设置页：左侧导航 + 卡片 */
+body.opts {
+  min-height: 100vh;
+  background: var(--md-sys-color-surface);
+}
+
+.appbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 64px;
+  padding: 0 16px;
+  background: var(--md-sys-color-surface);
+  transition: background-color 250ms var(--md-sys-motion-standard);
+}
+.appbar.scrolled {
+  background: var(--md-sys-color-surface-container);
+}
+.appbar h1 {
+  margin: 0 0 0 12px;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 400;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 720px);
+  justify-content: center;
+  gap: 32px;
+  padding: 8px 24px 72px;
+}
+
+.nav {
+  position: sticky;
+  top: 72px;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 56px;
+  padding: 0 24px 0 16px;
+  border-radius: var(--md-sys-shape-full);
+  color: var(--md-sys-color-on-surface-variant);
+  text-decoration: none;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  letter-spacing: 0.1px;
+}
+.nav-item[aria-current="page"] {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+.main {
+  outline: none;
+}
+.main > .section {
+  animation: section-in 360ms var(--md-sys-motion-emphasized-decel);
+}
+.main > .section.still {
+  animation: none;
+}
+@keyframes section-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+.section-title {
+  margin: 8px 8px 20px;
+  font-size: 32px;
+  line-height: 40px;
+  font-weight: 400;
+}
+
+/* 关于 */
+.about {
+  padding: 48px 0 12px;
+}
+.about .wordmark {
+  display: flex;
+  justify-content: center;
+  padding: 0 24px;
+  color: var(--md-sys-color-on-surface);
+}
+.about .wordmark svg {
+  width: min(380px, 82%);
+  height: auto;
+}
+.about-slogan {
+  margin: 28px 32px 32px;
+  text-align: center;
+  font-size: 18px;
+  line-height: 28px;
+  letter-spacing: 0.2em;
+  color: var(--md-sys-color-on-surface-variant);
+}
+.about .divider {
+  margin-bottom: 8px;
+}
+.about .row .value {
+  color: var(--md-sys-color-on-surface-variant);
+  font-variant-numeric: tabular-nums;
+}
+.copyright {
+  margin: 16px 24px 12px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.4px;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+@media (max-width: 860px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    padding: 0 12px 56px;
+  }
+  .nav {
+    top: 64px;
+    z-index: 9;
+    flex-direction: row;
+    gap: 8px;
+    margin: 0 -12px;
+    padding: 4px 12px 12px;
+    overflow-x: auto;
+    background: var(--md-sys-color-surface);
+    scrollbar-width: none;
+  }
+  .nav-item {
+    flex: none;
+    height: 40px;
+    padding: 0 16px 0 12px;
+    border: 1px solid var(--md-sys-color-outline-variant);
+    border-radius: var(--md-sys-shape-sm);
+  }
+  .nav-item .ic {
+    width: 18px;
+    height: 18px;
+  }
+  .nav-item[aria-current="page"] {
+    border-color: transparent;
+  }
+  .section-title {
+    margin: 4px 4px 16px;
+    font-size: 28px;
+    line-height: 36px;
+  }
+  .row {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+  /* 可点的行在卡片内侧留了 8px，内边距相应减少，文字仍和其他行对齐 */
+  .card :is(button, a).row.state {
+    padding-inline: 8px;
+  }
+}

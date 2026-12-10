@@ -1,0 +1,10 @@
+{
+  "appName": {
+    "message": "Externalst",
+    "description": "Extension name. Keep it as is."
+  },
+  "appDesc": {
+    "message": "A minimal Material Design start page: just the time, the date and a search box, with weather, to-dos and notes one click away.",
+    "description": "Extension description shown in the Chrome Web Store and on the extensions page (132 characters at most)."
+  }
+}
