@@ -194,7 +194,16 @@ export default {
   不再推荐: "Don't suggest",
   '已移除“{name}”': 'Removed “{name}”',
   '不再推荐“{name}”': 'Won’t suggest “{name}” again',
-  根据访问记录推荐: 'Suggest from history',
+  根据浏览记录推荐: 'Suggest from browsing history',
+  推荐你最常访问的网站: 'Show the sites you visit most?',
+  '需要允许读取浏览器的「最常访问的网站」列表，只在本机使用':
+    'This needs your permission to read your browser’s list of most visited sites. It’s only used on this device.',
+  不用了: 'No thanks',
+  允许: 'Allow',
+  '没有得到授权，常用网站只显示你固定的网站': 'Permission not granted. Top sites will only show the sites you pin.',
+  '可以随时在设置 › 面板里打开': 'You can turn it on any time in Settings › Panels',
+  '浏览器的「最常访问」列表还是空的。多去几次常用的网站，它们就会出现在这里':
+    'Your browser’s list of most visited sites is still empty. Sites you visit often will show up here.',
   管理常用网站: 'Manage sites',
 
   // ---------------------------------------------------------------- 天气
@@ -368,8 +377,8 @@ export default {
   服务条款: 'Terms of service',
   版本: 'Version',
   隐私: 'Privacy',
-  '设置保存在浏览器里，开启浏览器同步时会随账号同步；书签、访问记录、待办与便签只保存在本机。输入的搜索词会发给搜索引擎获取联想，开启翻译时英文还会发给翻译服务；开启天气后，所在城市或位置会发给天气服务。计算在本机完成；换算货币时只下载当天的汇率表，不会发送你输入的内容。ConConnect 的检测不携带 Cookie。扩展不收集任何数据，也不会把数据发给开发者。':
-    'Settings are stored in your browser and sync with your account if browser sync is on; bookmarks, visit history, to-dos and notes stay on this device. What you type in the search box goes to the search engine for suggestions (and to the translation service when translation is on); with weather on, your city or location goes to the weather service. Calculations happen on your device; currency conversion only downloads the day’s rate table and never sends what you type. ConConnect checks send no cookies. The extension collects no data and sends nothing to the developer.',
+  '设置保存在浏览器里，开启浏览器同步时会随账号同步；书签索引、搜索记录、待办与便签只保存在本机；打开「根据浏览记录推荐」后，会读取浏览器的最常访问网站列表，只在本机使用。输入的搜索词会发给搜索引擎获取联想，开启翻译时英文还会发给翻译服务；开启天气后，所在城市或位置会发给天气服务。计算在本机完成；换算货币时只下载当天的汇率表，不会发送你输入的内容。ConConnect 的检测不携带 Cookie。扩展不收集任何数据，也不会把数据发给开发者。':
+    'Settings are stored in your browser and sync with your account if browser sync is on; the bookmark index, search history, to-dos and notes stay on this device. With “Suggest from browsing history” on, the extension reads your browser’s list of most visited sites and uses it only on this device. What you type in the search box goes to the search engine for suggestions (and to the translation service when translation is on); with weather on, your city or location goes to the weather service. Calculations happen on your device; currency conversion only downloads the day’s rate table and never sends what you type. ConConnect checks send no cookies. The extension collects no data and sends nothing to the developer.',
   致谢: 'Credits',
   '图标 Material Icons（Apache 2.0）· 搜索引擎图标取自各引擎官网，商标归各自所有者 · 天气数据 Open-Meteo.com（CC BY 4.0）/ 和风天气 · 汇率 ExchangeRate-API · 一言 hitokoto.cn · 壁纸 必应':
     'Icons: Material Icons (Apache 2.0) · Search engine icons come from each engine’s website; trademarks belong to their owners · Weather data: Open-Meteo.com (CC BY 4.0) / QWeather · Rates By Exchange Rate API · Quotes: hitokoto.cn · Wallpapers: Bing',
@@ -482,16 +491,23 @@ export default {
   'Shift+Tab 反向切换': 'Shift+Tab goes back',
   在新标签页打开结果: 'Open results in a new tab',
   '⌘/Ctrl+回车：后台打开': '⌘/Ctrl+Enter opens in the background',
+  打开新标签页时聚焦搜索框: 'Focus the search box in new tabs',
+  实验性: 'Experimental',
+  '起始页会自己重新载入一次，从地址栏拿回光标；之后地址栏显示的是起始页的网址':
+    'The start page reloads itself once to take the cursor from the address bar, which then shows the page’s address',
 
   // ---------------------------------------------------------------- 设置：面板
-  '常去的网站与你固定的网站；访问记录足够后才会出现':
-    'Sites you visit often and sites you pin; frequent sites appear once there is enough history',
+  浏览器里最常访问的网站与你固定的网站: 'Your browser’s most visited sites and the sites you pin',
   '更详细的天气卡片；需要先开启天气': 'A more detailed weather card; turn on weather first',
   '待办事项与便签，只保存在本机': 'To-dos and notes, saved only on this device',
   搜索框下方的面板: 'Panels below the search box',
   '聚焦搜索框时显示，输入后隐藏。可排序与开关。':
     'Shown when the search box is focused and hidden once you type. Reorder them or turn them off.',
-  根据访问频率自动推荐: 'Suggests sites based on how often you visit them',
+  '推荐浏览器里最常访问的网站。打开时，浏览器会请你允许读取这份列表；只在本机使用':
+    'Shows the sites you visit most, from your browser. When you turn this on, your browser asks you to allow reading that list. It’s only used on this device.',
+  恢复不再推荐的网站: 'Suggest hidden sites again',
+  '已有 {n} 个网站不再推荐': ({ n }) => `${n} site${s(n)} hidden from suggestions`,
+  不再推荐的网站已恢复: 'Hidden sites will be suggested again',
   固定的网站: 'Pinned sites',
   始终排在最前: 'Always shown first',
   '还没有固定的网站。也可以在起始页的网站图标上点“⋮”固定。':
@@ -504,15 +520,14 @@ export default {
   保存在本机: 'Saved on this device',
   '目前有 {todos} 项未完成的待办、{notes} 张便签。数据不会上传，也不会随账号同步。': ({ todos, notes }) =>
     `You have ${todos} open to-do${s(todos)} and ${notes} note${s(notes)}. Nothing is uploaded or synced with your account.`,
-  访问记录: 'History',
-  记录每次访问与搜索: 'Record visits and searches',
-  '仅记录从起始页发起的访问与搜索，用于推荐和排序；仅存本机，不读取浏览器历史':
-    'Only visits and searches started from this page are recorded, for suggestions and ranking. They stay on this device, and your browser history is never read.',
-  清除访问记录: 'Clear history',
-  确认清除访问记录: 'Yes, clear history',
-  访问记录已清除: 'History cleared',
-  '已记录 {sites} 个网站、{queries} 条搜索': ({ sites, queries }) =>
-    `${sites} site${s(sites)} and ${queries} search${es(queries)} recorded`,
+  搜索记录: 'Search history',
+  记住搜过的词: 'Remember your searches',
+  '输入时把搜过的词排在前面；只记录在起始页搜过的词，只保存在本机':
+    'Past searches come first as you type. Only searches made on this page are kept, and only on this device.',
+  清除搜索记录: 'Clear search history',
+  确认清除搜索记录: 'Yes, clear search history',
+  搜索记录已清除: 'Search history cleared',
+  '已记录 {queries} 条搜索': ({ queries }) => `${queries} search${es(queries)} saved`,
 
   // ---------------------------------------------------------------- 设置：翻译
   英文自动翻译: 'Translate English queries',
@@ -557,7 +572,7 @@ export default {
   '已保存 {n} 组近义词': ({ n }) => `Saved ${n} synonym group${s(n)}`,
   已清空自定义近义词: 'Custom synonyms cleared',
   更聪明的建议: 'Smarter suggestions',
-  '用于推荐与排序，仅存本机': 'For suggestions and ranking, stored only on this device',
+  '输入时排在前面，只保存在本机': 'Shown first as you type, saved only on this device',
 
   // ---------------------------------------------------------------- 设置：一言
   '显示于日期下方，点击切换': 'Shown below the date; click it for another',
@@ -612,8 +627,8 @@ export default {
   // ---------------------------------------------------------------- 数据：导入、导出、删除
   数据: 'Data',
   导出数据: 'Export data',
-  '设置、待办与便签、访问记录、壁纸等，保存为一个备份文件':
-    'Save your settings, to-dos and notes, history, wallpaper and more as one backup file',
+  '设置、待办与便签、搜索记录、壁纸等，保存为一个备份文件':
+    'Save your settings, to-dos and notes, search history, wallpaper and more as one backup file',
   导入数据: 'Import data',
   '从备份文件恢复，会替换当前的数据': 'Restore from a backup file; this replaces your current data',
   重新打开欢迎页: 'Open the welcome page again',
@@ -621,12 +636,12 @@ export default {
   恢复默认设置: 'Restore default settings',
   确认恢复默认设置: 'Yes, restore defaults',
   已恢复默认设置: 'Default settings restored',
-  '不影响壁纸、便签与访问记录': 'Doesn’t affect your wallpaper, notes or history',
+  '不影响壁纸、便签与搜索记录': 'Doesn’t affect your wallpaper, notes or search history',
   删除全部数据: 'Delete all data',
   '永久删除起始页保存的所有数据，需要等待 30 秒确认':
     'Permanently delete everything this start page has saved; confirming takes a 30-second wait',
-  '把设置、待办与便签、访问记录、自定义句子和壁纸保存为一个备份文件，可以在其他电脑或重装后导入。':
-    'Save your settings, to-dos and notes, history, custom quotes and wallpaper to one backup file. You can import it on another computer or after reinstalling.',
+  '把设置、待办与便签、搜索记录、自定义句子和壁纸保存为一个备份文件，可以在其他电脑或重装后导入。':
+    'Save your settings, to-dos and notes, search history, custom quotes and wallpaper to one backup file. You can import it on another computer or after reinstalling.',
   包含壁纸图片: 'Include wallpaper image',
   '本机保存的壁纸原图，约 {size}': 'The original wallpaper image saved on this device, about {size}',
   包含密钥: 'Include keys',
@@ -639,8 +654,7 @@ export default {
   这不是起始页的备份文件: 'This isn’t an Externalst backup file',
   '设置（含搜索引擎、常用网站、近义词）': 'Settings (including search engines, sites and synonyms)',
   '{todos} 条待办、{notes} 条便签': ({ todos, notes }) => `${todos} to-do${s(todos)}, ${notes} note${s(notes)}`,
-  '访问记录：{sites} 个网站、{queries} 个搜索词': ({ sites, queries }) =>
-    `History: ${sites} site${s(sites)}, ${queries} search${es(queries)}`,
+  '搜索记录：{queries} 个搜索词': ({ queries }) => `Search history: ${queries} search${es(queries)}`,
   自定义句子: 'Custom quotes',
   '壁纸（含图片）': 'Wallpaper (with image)',
   壁纸设置: 'Wallpaper settings',
@@ -652,8 +666,8 @@ export default {
   '正在导入…': 'Importing…',
   '导入失败：{reason}': 'Import failed: {reason}',
   '删除全部数据？': 'Delete all data?',
-  '将永久删除起始页保存的所有数据：设置（包括同步到其他设备的设置）、待办与便签、访问记录、壁纸、自定义句子、密钥和缓存。':
-    'This permanently deletes everything this start page has saved: settings (including those synced to your other devices), to-dos and notes, history, wallpaper, custom quotes, keys and caches.',
+  '将永久删除起始页保存的所有数据：设置（包括同步到其他设备的设置）、待办与便签、搜索记录、壁纸、自定义句子、密钥和缓存。':
+    'This permanently deletes everything this start page has saved: settings (including those synced to your other devices), to-dos and notes, search history, wallpaper, custom quotes, keys and caches.',
   '删除后无法恢复，起始页会回到初次使用时的样子。如果以后还想用这些数据，请先导出备份。':
     'This can’t be undone, and the start page goes back to how it looked on first use. If you might want this data later, export a backup first.',
   导出备份: 'Export backup',

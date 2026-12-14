@@ -567,8 +567,12 @@ body {
   max-height: var(--suggest-max, 50vh);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-bottom: 8px;
+  padding: 4px 0 8px;
   border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent);
+  /* 下面两个角和搜索框一样圆：滚动时露出一半的那一行，高亮也不会戳出搜索框的圆角 */
+  border-radius: 0 0 var(--md-sys-shape-xl) var(--md-sys-shape-xl);
+  /* 用方向键选到列表边上的一行时，滚动后上下各留出一点空隙，高亮不贴着边 */
+  scroll-padding-block: 8px;
   scrollbar-width: thin;
   animation: suggest-in 240ms var(--md-sys-motion-emphasized-decel);
 }
@@ -587,13 +591,16 @@ body {
   letter-spacing: 0.5px;
   color: var(--md-sys-color-primary);
 }
+/* 选中 / 悬停的高亮留在搜索框内侧（左右各留 8px），是圆角，和菜单一样。内容的位置不变：8px + 12px = 原来的 20px */
 .s-item {
   position: relative;
   display: flex;
   align-items: center;
   gap: 16px;
   min-height: 52px;
-  padding: 6px 10px 6px 20px;
+  margin: 0 8px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 12px;
   cursor: pointer;
 }
 .s-item:hover {
@@ -830,6 +837,54 @@ body {
 }
 .panel-head .spacer {
   flex: 1 1 0;
+}
+
+/* ---------------- 常用网站：想要推荐、但还没有读取「最常访问」列表的权限时，问一次 */
+.sites-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 0 12px 8px;
+  padding: 10px 10px 10px 16px;
+  border-radius: var(--md-sys-shape-lg);
+  background: color-mix(in srgb, var(--md-sys-color-secondary-container) 72%, transparent);
+  color: var(--md-sys-color-on-secondary-container);
+}
+.sites-ask > .ic {
+  flex: 0 0 auto;
+  color: var(--md-sys-color-primary);
+}
+.sites-ask-text {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+.sites-ask-text b {
+  font-weight: 500;
+}
+.sites-ask-text span {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--md-sys-color-on-surface-variant);
+}
+.sites-ask .btn {
+  flex: 0 0 auto;
+}
+.sites-ask + .tiles:not(:has(.tile:not(.tile-add))) {
+  display: none; /* 还没有固定的网站时，只留询问这一行 */
+}
+/* 有权限，但浏览器的最常访问列表还是空的 */
+.sites-empty {
+  margin: 0;
+  padding: 0 20px 6px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--md-sys-color-on-surface-variant);
 }
 
 /* ---------------- 常用网站：圆形图标 + 下方标题 */

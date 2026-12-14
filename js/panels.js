@@ -5,7 +5,8 @@ import { t, lang, isEn } from './i18n.js';
 import { esc, snackbar, openMenu, debounce } from './ui.js';
 import { realFavicon } from './favicon.js';
 import { updateSettings } from './store.js';
-import { topSites, enoughSites, hideSite, siteKey, siteName } from './history.js';
+import { hideSite, unhideSite, isHiddenSite, siteKey, siteName } from './history.js';
+import { browserTopSites, hasTopSitesAccess, requestTopSitesAccess, releaseTopSitesAccess } from './platform.js';
 import { formatTemp, windDirText } from './weather.js';
 import {
   notesData,
@@ -33,15 +34,16 @@ const MAX_TILES = 8;
 // ================================================================== 网站图标
 const firstChar = (s) => ([...String(s).trim()][0] || '·').toUpperCase();
 
-/** 圆形图标：先显示首字母，确认有真实图标后再换成图标。 */
-export function avatarHtml(url, title) {
-  return `<span class="avatar" data-fav="${esc(url)}"><span class="avatar-letter">${esc(firstChar(title || siteKey(url)))}</span></span>`;
+/** 圆形图标：先显示首字母，确认有真实图标后再换成图标。iconSrc：浏览器直接给的图标（Firefox 的最常访问列表）。 */
+export function avatarHtml(url, title, iconSrc = '') {
+  const given = iconSrc ? ` data-icon="${esc(iconSrc)}"` : '';
+  return `<span class="avatar" data-fav="${esc(url)}"${given}><span class="avatar-letter">${esc(firstChar(title || siteKey(url)))}</span></span>`;
 }
 
 export function hydrateAvatars(root) {
   for (const el of root.querySelectorAll('.avatar[data-fav]:not([data-done])')) {
     el.dataset.done = '1';
-    realFavicon(el.dataset.fav).then((src) => {
+    (el.dataset.icon ? Promise.resolve(el.dataset.icon) : realFavicon(el.dataset.fav)).then((src) => {
       if (!src) return;
       const img = document.createElement('img');
       img.alt = '';
@@ -266,21 +268,68 @@ export function createPanels(root, ctx) {
   const S = () => ctx.settings();
 
   // ---------------------------------------------------------------- 常用网站
+  // 固定的网站排在前面；「根据浏览记录推荐」打开时，后面接浏览器自己的「最常访问」列表（需要 topSites 权限）。
+  // 列表在页面打开时就取好（sites.access 为 null 表示还没取到），面板出现时不用等。
+  const sites = { access: null, list: [] };
+  let sitesGen = 0;
+  async function loadSites() {
+    const gen = ++sitesGen;
+    const access = S().quickAuto ? await hasTopSitesAccess() : false;
+    const list = access ? await browserTopSites() : [];
+    if (gen !== sitesGen) return; // 期间又开始了一次读取，以后面那次为准
+    Object.assign(sites, { access, list });
+  }
+  /** 重新读取权限和列表；面板正显示着就重新排版。 */
+  async function refreshSites() {
+    await loadSites();
+    if (root.contains(els.sites) || sitesVisible()) {
+      arrange();
+      if (root.contains(els.sites)) renderSites();
+      ctx.onLayout?.();
+    }
+  }
+  const wantsAuto = () => !!S().quickAuto;
+  const needsAccess = () => wantsAuto() && sites.access === false;
+
   function siteTiles() {
     const s = S();
     const pinned = (s.quickSites || []).map((x) => ({ ...x, key: siteKey(x.url), pinned: true }));
     const taken = new Set(pinned.map((x) => x.key));
-    const auto = s.quickAuto
-      ? topSites(MAX_TILES + 4)
-          .filter((x) => !taken.has(x.key))
-          .map((x) => ({ url: x.url, title: siteName(x.url, x.title), key: x.key, pinned: false }))
-      : [];
+    const auto = [];
+    if (wantsAuto() && sites.access) {
+      for (const x of sites.list) {
+        const key = siteKey(x.url);
+        if (!key || taken.has(key) || isHiddenSite(key)) continue;
+        taken.add(key);
+        auto.push({ url: x.url, title: siteName(x.url, x.title), key, icon: x.icon, pinned: false });
+      }
+    }
     return [...pinned, ...auto].slice(0, MAX_TILES);
   }
 
   function sitesVisible() {
-    const s = S();
-    return (s.quickSites || []).length > 0 || (s.quickAuto && enoughSites());
+    if ((S().quickSites || []).length > 0) return true;
+    if (!wantsAuto()) return false;
+    // 有权限但列表还是空的（新的浏览器配置）：也显示，说一句为什么是空的
+    return needsAccess() || sites.access === true;
+  }
+
+  /** 开启推荐：先向浏览器要权限（必须在点击里直接调用），给了才打开。 */
+  function enableAuto() {
+    return requestTopSitesAccess().then(async (granted) => {
+      if (!granted) {
+        snackbar(t('没有得到授权，常用网站只显示你固定的网站'));
+        await updateSettings({ quickAuto: false });
+        return;
+      }
+      if (!S().quickAuto) await updateSettings({ quickAuto: true });
+      await refreshSites();
+    });
+  }
+  async function disableAuto() {
+    await updateSettings({ quickAuto: false });
+    await releaseTopSitesAccess();
+    await refreshSites();
   }
 
   function renderSites() {
@@ -290,12 +339,24 @@ export function createPanels(root, ctx) {
       tiles.length < MAX_TILES
         ? `<button type="button" class="tile tile-add state" data-act="site-add" title="${t('添加网站')}"><span class="avatar">${icon('add')}</span><span class="tile-label">${t('添加')}</span></button>`
         : '';
+    // 想要推荐、但还没有权限（例如从旧版本升级上来）：在这里问一次
+    const ask = needsAccess()
+      ? `<div class="sites-ask">${icon('restore')}<span class="sites-ask-text"><b>${t('推荐你最常访问的网站')}</b><span>${t(
+          '需要允许读取浏览器的「最常访问的网站」列表，只在本机使用',
+        )}</span></span>
+        <button type="button" class="btn text state" data-act="sites-skip">${t('不用了')}</button>
+        <button type="button" class="btn tonal state" data-act="sites-grant">${t('允许')}</button></div>`
+      : '';
+    const empty =
+      !tiles.length && wantsAuto() && sites.access
+        ? `<p class="sites-empty">${t('浏览器的「最常访问」列表还是空的。多去几次常用的网站，它们就会出现在这里')}</p>`
+        : '';
     el.innerHTML = `<header class="panel-head"><h3>${icon('apps', 'sm')}${t('常用网站')}</h3>
         <button type="button" class="icon-btn sm state" data-act="sites-menu" aria-label="${t('常用网站选项')}" title="${t('选项')}">${icon('more')}</button></header>
-      <div class="tiles">${tiles
+      ${ask}${empty}<div class="tiles">${tiles
         .map(
           (site, i) => `<a class="tile state" href="${esc(site.url)}" data-i="${i}" title="${esc(site.title)}\n${esc(site.key)}">
-          ${avatarHtml(site.url, site.title)}<span class="tile-label">${esc(site.title)}</span>
+          ${avatarHtml(site.url, site.title, site.icon)}<span class="tile-label">${esc(site.title)}</span>
           <span class="tile-more icon-btn sm state" role="button" tabindex="-1" data-act="tile-menu" data-i="${i}" aria-label="${esc(t('编辑 {name}', { name: site.title }))}">${icon('more')}</span>
         </a>`,
         )
@@ -340,7 +401,10 @@ export function createPanels(root, ctx) {
             if (site.pinned) await savePinned(pinned.filter((x) => siteKey(x.url) !== site.key));
             else await hideSite(site.key);
             renderSites();
-            snackbar(site.pinned ? t('已移除“{name}”', { name: site.title }) : t('不再推荐“{name}”', { name: site.title }));
+            snackbar(site.pinned ? t('已移除“{name}”', { name: site.title }) : t('不再推荐“{name}”', { name: site.title }), {
+              action: t('撤销'),
+              onAction: () => (site.pinned ? savePinned(pinned) : unhideSite(site.key)),
+            });
           },
         },
       ]);
@@ -349,6 +413,15 @@ export function createPanels(root, ctx) {
     if (act === 'site-add') {
       const r = await openSiteDialog();
       if (r) await savePinned([...(S().quickSites || []), r]);
+      return;
+    }
+    if (act === 'sites-grant') {
+      enableAuto();
+      return;
+    }
+    if (act === 'sites-skip') {
+      await disableAuto();
+      snackbar(t('可以随时在设置 › 面板里打开'));
       return;
     }
     if (act === 'sites-menu') {
@@ -362,10 +435,10 @@ export function createPanels(root, ctx) {
           },
         },
         {
-          label: t('根据访问记录推荐'),
+          label: t('根据浏览记录推荐'),
           icon: 'restore',
-          checked: !!S().quickAuto,
-          onSelect: () => updateSettings({ quickAuto: !S().quickAuto }),
+          checked: wantsAuto() && !!sites.access,
+          onSelect: () => (wantsAuto() && sites.access ? disableAuto() : enableAuto()),
         },
         { label: t('管理常用网站'), icon: 'tune', onSelect: () => ctx.openSettings('panels') },
       ]);
@@ -944,6 +1017,8 @@ export function createPanels(root, ctx) {
       if (root.contains(els.sites)) renderSites();
       ctx.onLayout?.();
     },
+    /** 页面打开时、权限或「根据浏览记录推荐」变了时，重新读取浏览器的最常访问列表。 */
+    refreshSites,
     renderNotes(force) {
       if (root.contains(els.notes)) renderNotes(force);
     },

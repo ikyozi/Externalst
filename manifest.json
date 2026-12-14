@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_appName__",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "__MSG_appDesc__",
   "default_locale": "en",
   "minimum_chrome_version": "116",
@@ -22,6 +22,7 @@
     "service_worker": "background.js"
   },
   "permissions": ["storage", "bookmarks", "favicon", "search"],
+  "optional_permissions": ["topSites"],
   "host_permissions": [
     "https://suggestqueries.google.com/*",
     "https://translate.googleapis.com/*",

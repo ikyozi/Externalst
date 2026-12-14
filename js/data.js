@@ -1,11 +1,12 @@
 // 数据：导出备份、从备份导入、删除全部数据。设置页“常规”和欢迎页使用。
 // 备份是一个 JSON 文件：{ app, format, version, exportedAt, data: { settings, notes, history, quotes, wallpaper, wallpaperImage?, secrets? } }
+//   · history 是搜索记录（搜过的词、不再推荐的网站）；1.3.0 之前的备份里还有访问过的网站（sites），导入时丢掉；
 //   · 缓存（天气、定位、一言、必应图片信息）不导出；
 //   · 壁纸原图（本地上传 / 图片链接）以 data URL 写入，必应壁纸导入后重新下载；
 //   · 密钥默认不导出，勾选后以明文写入。
 import { icon } from './icons.js';
 import { esc, snackbar, switchHtml } from './ui.js';
-import { storage, isExt, manifestVersion } from './platform.js';
+import { storage, isExt, ext, manifestVersion, releaseTopSitesAccess } from './platform.js';
 import { wallpaper, wallpaperFile, restoreWallpaper, clearWallpaperFiles } from './wallpaper.js';
 import { t, tc, lang } from './i18n.js';
 
@@ -94,7 +95,7 @@ export async function openExportDialog() {
   const hasKeys = Object.values(keys).some(Boolean);
   const { form, dlg } = modal(`
     <h2 class="sd-title">${t('导出数据')}</h2>
-    <p class="sd-text">${t('把设置、待办与便签、访问记录、自定义句子和壁纸保存为一个备份文件，可以在其他电脑或重装后导入。')}</p>
+    <p class="sd-text">${t('把设置、待办与便签、搜索记录、自定义句子和壁纸保存为一个备份文件，可以在其他电脑或重装后导入。')}</p>
     ${file || hasKeys ? '<div class="sd-opts">' : ''}
     ${file ? optRow('image', t('包含壁纸图片'), t('本机保存的壁纸原图，约 {size}', { size: formatSize(file.size) }), true) : ''}
     ${hasKeys ? optRow('secrets', t('包含密钥'), t('和风天气、必应翻译的密钥会以明文写入备份文件'), false) : ''}
@@ -140,9 +141,8 @@ export function backupSummary({ data: d }) {
   const notes = Array.isArray(d.notes?.notes) ? d.notes.notes.length : 0;
   if (isObj(d.notes)) out.push(t('{todos} 条待办、{notes} 条便签', { todos, notes }));
   if (isObj(d.history)) {
-    const sites = Object.keys(d.history.sites || {}).length;
     const queries = Object.keys(d.history.queries || {}).length;
-    out.push(t('访问记录：{sites} 个网站、{queries} 个搜索词', { sites, queries }));
+    out.push(t('搜索记录：{queries} 个搜索词', { queries }));
   }
   if (typeof d.quotes === 'string' && d.quotes.trim()) out.push(t('自定义句子'));
   if (isObj(d.wallpaper) && d.wallpaper.type !== 'none') out.push(d.wallpaperImage ? t('壁纸（含图片）') : t('壁纸设置'));
@@ -153,7 +153,10 @@ export function backupSummary({ data: d }) {
 export async function restoreBackup({ data: d }) {
   if (isObj(d.settings)) await storage.set('sync', 'settings', { ...d.settings, onboarded: true });
   if (isObj(d.notes)) await storage.set('local', 'notes', d.notes);
-  if (isObj(d.history)) await storage.set('local', 'history', d.history);
+  if (isObj(d.history)) {
+    const { sites, ...history } = d.history; // 旧版备份里的访问记录不再使用
+    await storage.set('local', 'history', history);
+  }
   if (typeof d.quotes === 'string') await storage.set('local', 'quotes', d.quotes);
   if (isObj(d.secrets)) {
     const keys = Object.fromEntries(Object.entries(d.secrets).filter(([, v]) => typeof v === 'string' && v));
@@ -218,9 +221,11 @@ export function openImportDialog(backup, onDone = () => location.reload()) {
 // ------------------------------------------------------------------ 删除全部数据
 export async function wipeAll() {
   if (isExt) {
-    await Promise.all([chrome.storage.sync.clear(), chrome.storage.local.clear(), chrome.storage.session?.clear?.()]);
+    await Promise.all([ext.storage.sync.clear(), ext.storage.local.clear(), ext.storage.session?.clear?.()]);
   }
   await clearWallpaperFiles().catch(() => {});
+  // 回到初次使用时的样子：读取最常访问列表的权限也交还，要用时再问
+  await releaseTopSitesAccess();
   // 首帧缓存（配色、壁纸预览、语言）；本地预览时这里也存着全部数据
   for (const k of Object.keys(localStorage)) if (k.startsWith('ext:')) localStorage.removeItem(k);
 }
@@ -231,7 +236,7 @@ export function openWipeDialog({ onDone = () => location.replace('newtab.html') 
     `
     <div class="sd-hero">${icon('warning')}</div>
     <h2 class="sd-title">${t('删除全部数据？')}</h2>
-    <p class="sd-text">${t('将永久删除起始页保存的所有数据：设置（包括同步到其他设备的设置）、待办与便签、访问记录、壁纸、自定义句子、密钥和缓存。')}</p>
+    <p class="sd-text">${t('将永久删除起始页保存的所有数据：设置（包括同步到其他设备的设置）、待办与便签、搜索记录、壁纸、自定义句子、密钥和缓存。')}</p>
     <p class="sd-text">${t('删除后无法恢复，起始页会回到初次使用时的样子。如果以后还想用这些数据，请先导出备份。')}</p>
     <div class="sd-actions">
       <button type="button" class="btn text state lead" data-act="export">${icon('download')}${t('导出备份')}</button>

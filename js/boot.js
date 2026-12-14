@@ -31,6 +31,36 @@
     /* 忽略 */
   }
   if (root.getAttribute('data-page') !== 'ntp') return;
+  // 实验性：打开新标签页时聚焦搜索框（设置 › 搜索）。浏览器打开新标签页时把焦点放在地址栏，扩展没有接口拿回来；
+  // 但起始页把自己换成另一个网址（newtab.html?focus，不新增历史记录）之后，浏览器会把焦点交给页面。
+  // 只在 Chrome、Edge 的扩展里（Firefox 不吃这一套，见 platform.js 的 canFocusOnOpen）、普通打开（不是刷新或前进后退）、
+  // 焦点确实不在页面上时这样做；换过来的页面再把网址里的 ?focus 去掉。
+  try {
+    if (/[?&]focus(&|$)/.test(location.search)) {
+      history.replaceState(history.state, '', location.pathname + location.hash);
+    } else if (localStorage.getItem('ext:focus') === '1' && location.protocol === 'chrome-extension:') {
+      var nav = performance.getEntriesByType('navigation')[0];
+      if (!nav || nav.type === 'navigate') {
+        var hop = function () {
+          if (document.hasFocus()) return;
+          window.__extHop = true; // newtab.js 看到它就不再初始化这一页
+          location.replace('newtab.html?focus' + location.hash);
+        };
+        if (document.visibilityState === 'visible') hop();
+        else {
+          // 在后台打开的新标签页：切换过去时浏览器才把焦点放进地址栏
+          var onShow = function () {
+            if (document.visibilityState !== 'visible') return;
+            document.removeEventListener('visibilitychange', onShow);
+            setTimeout(hop, 50);
+          };
+          document.addEventListener('visibilitychange', onShow);
+        }
+      }
+    }
+  } catch (e) {
+    /* 忽略 */
+  }
   try {
     var wp = JSON.parse(localStorage.getItem('ext:wp') || 'null');
     if (!wp || !wp.img) return;

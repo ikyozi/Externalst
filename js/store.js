@@ -28,6 +28,7 @@ export const DEFAULTS = Object.freeze({
   tabSwitchEngine: true, // 在搜索框里按 Tab 切换引擎
   unreachable: 'block', // block：都不通时不搜索；first：仍用首选引擎
   openInNewTab: false,
+  focusOnOpen: false, // 实验性：打开新标签页时把光标从地址栏拿回搜索框（见 boot.js）
   suggestEnabled: true,
   calcEnabled: true, // 计算与货币换算
   currencyTarget: 'auto', // 默认换算成：auto 跟随浏览器语言所在地区，或货币代码
@@ -55,8 +56,8 @@ export const DEFAULTS = Object.freeze({
   panelOrder: ['sites', 'weather', 'notes'],
   panelEnabled: { sites: true, weather: true, notes: true },
   quickSites: [], // 固定的网站 [{ url, title }]
-  quickAuto: true, // 根据访问记录推荐
-  recordHistory: true, // 记录从起始页发起的访问与搜索
+  quickAuto: true, // 根据浏览记录推荐：浏览器的最常访问列表（topSites 是可选权限，第一次打开时才向浏览器申请）
+  recordHistory: true, // 记住在起始页搜过的词
   notesShow: 'both', // both | todo | note
   todoHideDone: false,
 });
@@ -100,8 +101,19 @@ function normalize(raw) {
 
 let current = normalize(null);
 
+// boot.js 要在首帧前同步知道「打开新标签页时聚焦搜索框」开没开，所以在 localStorage 里留一份
+function mirror(s) {
+  try {
+    if (s.focusOnOpen) globalThis.localStorage?.setItem('ext:focus', '1');
+    else globalThis.localStorage?.removeItem('ext:focus');
+  } catch {
+    /* 忽略 */
+  }
+  return s;
+}
+
 export async function loadSettings() {
-  current = normalize(await storage.get('sync', 'settings'));
+  current = mirror(normalize(await storage.get('sync', 'settings')));
   return current;
 }
 
@@ -110,13 +122,13 @@ export function settings() {
 }
 
 export async function updateSettings(patch) {
-  current = normalize({ ...current, ...patch });
+  current = mirror(normalize({ ...current, ...patch }));
   await storage.set('sync', 'settings', current);
   return current;
 }
 
 export async function resetSettings() {
-  current = normalize({ onboarded: true });
+  current = mirror(normalize({ onboarded: true }));
   await storage.set('sync', 'settings', current);
   return current;
 }
@@ -125,7 +137,7 @@ export async function resetSettings() {
 export function onSettingsChanged(cb) {
   storage.onChanged((area, key, value) => {
     if (area === 'sync' && key === 'settings') {
-      const next = normalize(value);
+      const next = mirror(normalize(value));
       const external = JSON.stringify(next) !== JSON.stringify(current);
       current = next;
       cb(current, { external });

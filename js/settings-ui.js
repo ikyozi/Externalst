@@ -10,17 +10,19 @@ import { TARGET_CURRENCIES, currencyName, autoCurrency } from './calc.js';
 import { HITOKOTO_TYPES, HITOKOTO_SOURCES, nextQuote, loadCustomQuotes, saveCustomQuotes, parseCustomQuotes } from './widgets.js';
 import { PROVIDERS, geocode, locate, getWeather, formatTemp, testQWeather, cleanHost } from './weather.js';
 import { buildIndex, parseCustomSynonyms } from './bookmarks.js';
-import { getBookmarkTree, hasBookmarks, storage } from './platform.js';
+import { getBookmarkTree, hasBookmarks, storage, canFocusOnOpen, hasTopSitesAccess, requestTopSitesAccess, releaseTopSitesAccess } from './platform.js';
 import { wallpaper, hasWallpaper, setNone, setUpload, setUrl, setBing, setLook, previewSrc } from './wallpaper.js';
-import { clearHistory, historyStats, siteKey } from './history.js';
+import { clearQueries, historyStats, siteKey, unhideAllSites } from './history.js';
 import { notesData } from './notes.js';
 import { avatarHtml, hydrateAvatars, openSiteDialog, PANEL_NAMES } from './panels.js';
 import { openExportDialog, pickBackup, openWipeDialog } from './data.js';
 import { isEn, t, uiError, uiMessage } from './i18n.js';
 
 // 行的标题和说明、开关的 label 都在这里经过 t()：调用处直接写中文原文；带变量的先在调用处 t('…{n}', { n })
-const row = ({ icon: ic = '', title, sub = '', control = '', tag = 'div', attrs = '' }) =>
-  `<${tag} class="row${sub ? ' two' : ''}${tag === 'button' ? ' state' : ''}" ${attrs}>${ic ? icon(ic) : ''}<span class="row-text"><span class="row-title">${t(title)}</span>${
+const row = ({ icon: ic = '', title, sub = '', badge = '', control = '', tag = 'div', attrs = '' }) =>
+  `<${tag} class="row${sub ? ' two' : ''}${tag === 'button' ? ' state' : ''}" ${attrs}>${ic ? icon(ic) : ''}<span class="row-text"><span class="row-title">${t(title)}${
+    badge ? `<span class="tag">${t(badge)}</span>` : ''
+  }</span>${
     sub ? `<span class="row-sub">${t(sub)}</span>` : ''
   }</span>${control}</${tag}>`;
 
@@ -282,13 +284,32 @@ export function cardSearchBehavior(s) {
     })}
     ${switchRow('tabSwitchEngine', s, { icon: 'swap', title: '按 Tab 切换引擎', sub: 'Shift+Tab 反向切换', titleText: '按 Tab 切换引擎' })}
     ${switchRow('openInNewTab', s, { icon: 'open', title: '在新标签页打开结果', sub: '⌘/Ctrl+回车：后台打开', titleText: '在新标签页打开结果' })}
+    ${
+      canFocusOnOpen
+        ? switchRow('focusOnOpen', s, {
+            icon: 'edit',
+            title: '打开新标签页时聚焦搜索框',
+            badge: '实验性',
+            sub: '起始页会自己重新载入一次，从地址栏拿回光标；之后地址栏显示的是起始页的网址',
+            titleText: '打开新标签页时聚焦搜索框',
+          })
+        : ''
+    }
   </section>`;
 }
 
 // ------------------------------------------------------------------ 面板
+// 「根据浏览记录推荐」要读取浏览器的最常访问列表（topSites 权限）：开关显示的是「打开了，而且有权限」。
+// 页面渲染前先用 loadTopSitesAccess() 取一次。
+let topSitesAccess = false;
+export async function loadTopSitesAccess() {
+  topSitesAccess = await hasTopSitesAccess();
+  return topSitesAccess;
+}
+
 const PANEL_ICONS = { sites: 'apps', weather: 'cloud', notes: 'task' };
 const PANEL_SUBS = {
-  sites: '常去的网站与你固定的网站；访问记录足够后才会出现',
+  sites: '浏览器里最常访问的网站与你固定的网站',
   weather: '更详细的天气卡片；需要先开启天气',
   notes: '待办事项与便签，只保存在本机',
 };
@@ -328,14 +349,30 @@ export function cardQuickSites(s) {
       </li>`,
     )
     .join('');
+  const hidden = historyStats().hidden;
   return `<section class="card">
     <h3 class="card-title">${t('常用网站')}</h3>
-    ${switchRow('quickAuto', s, {
-      icon: 'restore',
-      title: '根据访问记录推荐',
-      sub: '根据访问频率自动推荐',
-      titleText: '根据访问记录推荐',
-    })}
+    ${switchRow(
+      'quickAuto',
+      { quickAuto: !!s.quickAuto && topSitesAccess },
+      {
+        icon: 'restore',
+        title: '根据浏览记录推荐',
+        sub: '推荐浏览器里最常访问的网站。打开时，浏览器会请你允许读取这份列表；只在本机使用',
+        titleText: '根据浏览记录推荐',
+      },
+    )}
+    ${
+      hidden
+        ? row({
+            tag: 'button',
+            attrs: 'type="button" data-action="sites-unhide"',
+            icon: 'visibility',
+            title: '恢复不再推荐的网站',
+            sub: t('已有 {n} 个网站不再推荐', { n: hidden }),
+          })
+        : ''
+    }
     <div class="row two">${icon('pin')}<span class="row-text"><span class="row-title">${t('固定的网站')}</span><span class="row-sub">${t('始终排在最前')}</span></span>
       <button type="button" class="btn tonal state" data-action="site-add">${icon('add')}${t('添加')}</button></div>
     ${list.length ? `<ul class="site-list">${rows}</ul>` : `<p class="card-desc empty-note">${t('还没有固定的网站。也可以在起始页的网站图标上点“⋮”固定。')}</p>`}
@@ -360,19 +397,19 @@ export function cardNotes(s) {
 export function cardHistory(s) {
   const st = historyStats();
   return `<section class="card">
-    <h3 class="card-title">${t('访问记录')}</h3>
+    <h3 class="card-title">${t('搜索记录')}</h3>
     ${switchRow('recordHistory', s, {
       icon: 'restore',
-      title: '记录每次访问与搜索',
-      sub: '仅记录从起始页发起的访问与搜索，用于推荐和排序；仅存本机，不读取浏览器历史',
-      titleText: '记录每次访问与搜索',
+      title: '记住搜过的词',
+      sub: '输入时把搜过的词排在前面；只记录在起始页搜过的词，只保存在本机',
+      titleText: '记住搜过的词',
     })}
     ${row({
       tag: 'button',
       attrs: 'type="button" data-action="history-clear"',
       icon: 'delete',
-      title: '清除访问记录',
-      sub: `<span data-history-stats>${t('已记录 {sites} 个网站、{queries} 条搜索', { sites: st.sites, queries: st.queries })}</span>`,
+      title: '清除搜索记录',
+      sub: `<span data-history-stats>${t('已记录 {queries} 条搜索', { queries: st.queries })}</span>`,
     })}
   </section>`;
 }
@@ -452,7 +489,7 @@ export function cardSmart(s) {
     ${switchRow('translateEnabled', { translateEnabled: s.translateEnabled ?? !isEn() }, { icon: 'translate', title: '英文自动翻译', sub: '译文置于建议首位', titleText: '英文自动翻译' })}
     ${switchRow('bookmarksEnabled', s, { icon: 'bookmark', title: '书签联想', sub: '匹配书签及近义词，本地处理', titleText: '书签联想' })}
     ${switchRow('suggestEnabled', s, { icon: 'search', title: '搜索联想', sub: '显示搜索引擎的建议', titleText: '搜索联想' })}
-    ${switchRow('recordHistory', s, { icon: 'restore', title: '访问记录', sub: '用于推荐与排序，仅存本机', titleText: '访问记录' })}
+    ${switchRow('recordHistory', s, { icon: 'restore', title: '记住搜过的词', sub: '输入时排在前面，只保存在本机', titleText: '记住搜过的词' })}
   </section>`;
 }
 
@@ -543,10 +580,10 @@ export function cardWeather(s, secrets = {}, { guide = false } = {}) {
 export function cardData() {
   return `<section class="card">
     <h3 class="card-title">${t('数据')}</h3>
-    ${row({ tag: 'button', attrs: 'type="button" data-action="export"', icon: 'download', title: '导出数据', sub: '设置、待办与便签、访问记录、壁纸等，保存为一个备份文件' })}
+    ${row({ tag: 'button', attrs: 'type="button" data-action="export"', icon: 'download', title: '导出数据', sub: '设置、待办与便签、搜索记录、壁纸等，保存为一个备份文件' })}
     ${row({ tag: 'button', attrs: 'type="button" data-action="import"', icon: 'upload', title: '导入数据', sub: '从备份文件恢复，会替换当前的数据' })}
     ${row({ tag: 'button', attrs: 'type="button" data-action="welcome"', icon: 'restore', title: '重新打开欢迎页', sub: '重新进行初始设置' })}
-    ${row({ tag: 'button', attrs: 'type="button" data-action="reset"', icon: 'refresh', title: '恢复默认设置', sub: '不影响壁纸、便签与访问记录' })}
+    ${row({ tag: 'button', attrs: 'type="button" data-action="reset"', icon: 'refresh', title: '恢复默认设置', sub: '不影响壁纸、便签与搜索记录' })}
     ${row({ tag: 'button', attrs: 'type="button" data-action="wipe" data-tone="danger"', icon: 'deleteForever', title: '删除全部数据', sub: '永久删除起始页保存的所有数据，需要等待 30 秒确认' })}
   </section>`;
 }
@@ -721,6 +758,24 @@ export function bindSettings(root, { rerender, onWelcome } = {}) {
   // ---------------------------------------------------------------- 开关、单选、下拉、文本
   root.addEventListener('change', async (e) => {
     const el = e.target;
+    // 根据浏览记录推荐：打开时先向浏览器要权限（要在这次操作里直接调用，前面不能 await），关闭时交还
+    if (el.matches('input[role="switch"][data-key="quickAuto"]')) {
+      if (el.checked) {
+        const granted = await requestTopSitesAccess();
+        topSitesAccess = granted;
+        if (!granted) {
+          el.checked = false;
+          snackbar('没有得到授权，常用网站只显示你固定的网站');
+          return;
+        }
+        await save({ quickAuto: true });
+      } else {
+        topSitesAccess = false;
+        await save({ quickAuto: false });
+        await releaseTopSitesAccess();
+      }
+      return;
+    }
     // 开启 ConConnect：浏览器默认排第一，推荐的引擎排在它后面，并立即检测一遍
     if (el.matches('input[role="switch"][data-key="pingEnabled"]')) {
       const s = settings();
@@ -942,17 +997,21 @@ export function bindSettings(root, { rerender, onWelcome } = {}) {
     } else if (action === 'history-clear') {
       openMenu(a, [
         {
-          label: '确认清除访问记录',
+          label: '确认清除搜索记录',
           icon: 'delete',
           onSelect: async () => {
-            await clearHistory();
+            await clearQueries();
             const out = root.querySelector('[data-history-stats]');
-            if (out) out.textContent = t('已记录 {sites} 个网站、{queries} 条搜索', { sites: 0, queries: 0 });
-            snackbar('访问记录已清除');
+            if (out) out.textContent = t('已记录 {queries} 条搜索', { queries: 0 });
+            snackbar('搜索记录已清除');
           },
         },
         { label: '取消', icon: 'close' },
       ]);
+    } else if (action === 'sites-unhide') {
+      await unhideAllSites();
+      snackbar('不再推荐的网站已恢复');
+      rerender?.();
     } else if (action === 'hito-type') {
       const set = new Set(s.hitokotoTypes);
       if (set.has(a.dataset.type)) set.delete(a.dataset.type);

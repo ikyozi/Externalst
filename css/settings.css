@@ -720,7 +720,7 @@ dialog.site-dialog {
 .eng-row .eng-ic {
   flex: none;
 }
-.eng-row .row-title .tag {
+.row-title .tag {
   margin-left: 8px;
   vertical-align: 1px;
 }

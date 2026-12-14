@@ -1,28 +1,30 @@
-// 访问记录：只记录从起始页发起的访问与搜索（不读取浏览器自己的历史记录），保存在本机。
-// 用于两件事：①“常用网站”面板；②搜索建议里把搜过的词排在前面。
-// 排序用“频率 × 新近度”：每次访问加分，分数每 14 天衰减一半。
+// 搜索记录：只记录在起始页搜过的词，保存在本机，用来在搜索建议里把搜过的词排在前面。
+// 常用网站用的是浏览器自己的「最常访问」列表（见 platform.js 的 browserTopSites），这里只记下「不再推荐」的网站。
+// 1.3.0 之前还记录从起始页打开的网站（sites）；现在不再记录，读到旧数据时顺手删掉。
+// 排序用“频率 × 新近度”：每次搜索加分，分数每 14 天衰减一半。
 import { storage } from './platform.js';
 import { t } from './i18n.js';
 
 const KEY = 'history';
 const HALF_LIFE = 14 * 864e5;
-const MAX_SITES = 300;
 const MAX_QUERIES = 600;
 
 let data = empty();
 
 function empty() {
-  return { sites: {}, queries: {}, hidden: {} };
+  return { queries: {}, hidden: {} };
 }
 
 function normalize(raw) {
-  const d = { ...empty(), ...(raw || {}) };
-  for (const k of ['sites', 'queries', 'hidden']) if (!d[k] || typeof d[k] !== 'object') d[k] = {};
+  const d = empty();
+  for (const k of Object.keys(d)) if (raw?.[k] && typeof raw[k] === 'object' && !Array.isArray(raw[k])) d[k] = raw[k];
   return d;
 }
 
 export async function loadHistory() {
-  data = normalize(await storage.get('local', KEY));
+  const raw = await storage.get('local', KEY);
+  data = normalize(raw);
+  if (raw && 'sites' in raw) await mutate(() => {}); // 写回时就没有旧版的访问记录了
   return data;
 }
 
@@ -74,23 +76,6 @@ function prune(map, max) {
     .forEach((k) => delete map[k]);
 }
 
-export function recordVisit(url, title = '', weight = 1) {
-  const key = siteKey(url);
-  if (!key) return Promise.resolve();
-  return mutate((d) => {
-    const now = Date.now();
-    const prev = d.sites[key];
-    d.sites[key] = {
-      url,
-      title: title || prev?.title || '',
-      n: Math.round(((prev?.n || 0) + weight) * 10) / 10,
-      s: (prev ? decay(prev.s, prev.last, now) : 0) + weight,
-      last: now,
-    };
-    prune(d.sites, MAX_SITES);
-  });
-}
-
 export function recordQuery(q) {
   const key = qkey(q);
   if (!key || key.length > 200) return Promise.resolve();
@@ -107,30 +92,41 @@ export function removeQuery(q) {
   return mutate((d) => delete d.queries[key]);
 }
 
-export function hideSite(key) {
+/** 清除搜过的词（「不再推荐」的网站是你的选择，不算记录，保留）。 */
+export function clearQueries() {
   return mutate((d) => {
-    d.hidden[key] = Date.now();
-    delete d.sites[key];
+    d.queries = {};
   });
 }
 
-export function clearHistory() {
+// ------------------------------------------------------------------ 不再推荐的网站
+export const isHiddenSite = (key) => !!data.hidden[key];
+
+export function hideSite(key) {
   return mutate((d) => {
-    d.sites = {};
-    d.queries = {};
+    d.hidden[key] = Date.now();
+  });
+}
+
+export function unhideSite(key) {
+  return mutate((d) => delete d.hidden[key]);
+}
+
+export function unhideAllSites() {
+  return mutate((d) => {
     d.hidden = {};
   });
 }
 
 export function historyStats() {
-  return { sites: Object.keys(data.sites).length, queries: Object.keys(data.queries).length };
+  return { queries: Object.keys(data.queries).length, hidden: Object.keys(data.hidden).length };
 }
 
 /**
  * 搜过的词：前缀匹配优先，其次包含；与输入完全相同的不重复显示。
  * 返回 [{ q, n }]，已按“频率 × 新近度”排好。
  */
-export function searchQueries(input, limit = 3) {
+export function searchQueries(input, limit = 2) {
   const nq = qkey(input);
   if (!nq) return [];
   const now = Date.now();
@@ -148,19 +144,6 @@ export function searchQueries(input, limit = 3) {
 
 /** 某个词是否搜过（用于把引擎建议里搜过的词提前）。 */
 export const wasSearched = (q) => !!data.queries[qkey(q)];
-
-/** 常用网站：访问 2 次以上的网站按分数排序。 */
-export function topSites(limit = 8) {
-  const now = Date.now();
-  return Object.entries(data.sites)
-    .filter(([k, v]) => v.n >= 2 && !data.hidden[k])
-    .map(([key, v]) => ({ key, url: v.url, title: v.title, n: v.n, score: decay(v.s, v.last, now) }))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit);
-}
-
-/** 数据是否足够给出建议：至少 3 个网站各访问过 2 次以上。 */
-export const enoughSites = () => topSites(3).length >= 3;
 
 // ------------------------------------------------------------------ 网站名称
 const NAMES = {

@@ -24,13 +24,23 @@ import { engineIconHtml, hydrateEngineIcons } from './favicon.js';
 import { evaluate, parseCurrency, ratesNow, getRates, convert } from './calc.js';
 import { isEnglish, translate } from './translate.js';
 import { buildIndex, searchBookmarks, reasonText, norm } from './bookmarks.js';
-import { getBookmarkTree, onBookmarksChanged, faviconUrl, openUrl, searchDefault, settingsUrl, storage } from './platform.js';
+import {
+  getBookmarkTree,
+  onBookmarksChanged,
+  faviconUrl,
+  openUrl,
+  searchDefault,
+  settingsUrl,
+  storage,
+  canFocusOnOpen,
+  onTopSitesAccessChanged,
+} from './platform.js';
 import { createClock } from './clock.js';
 import { setLang, translateDom, isEn, t, uiMessage } from './i18n.js';
 import { nextQuote, loadCustomQuotes } from './widgets.js';
 import { getWeather, formatTemp } from './weather.js';
 import { loadWallpaper, onWallpaperChanged, mountWallpaper, refreshWallpaper, themeSeed } from './wallpaper.js';
-import { loadHistory, onHistoryChanged, recordVisit, recordQuery, removeQuery, searchQueries, wasSearched, siteKey } from './history.js';
+import { loadHistory, onHistoryChanged, recordQuery, removeQuery, searchQueries, wasSearched } from './history.js';
 import { loadNotes, onNotesChanged } from './notes.js';
 import { createPanels } from './panels.js';
 
@@ -54,6 +64,9 @@ const wallpaperEl = $('#wallpaper');
 const welcomeDialog = $('#welcome');
 
 clearBtn.innerHTML = icon('close');
+
+// boot.js 正在把这一页换成 newtab.html?focus（打开新标签页时聚焦搜索框）：这一页马上被替换，不再初始化
+if (globalThis.__extHop) await new Promise(() => {});
 
 let [S, , , , quotes] = await Promise.all([loadSettings(), loadWallpaper(), loadHistory(), loadNotes(), loadCustomQuotes()]);
 // 界面语言：在渲染任何动态内容之前确定
@@ -384,12 +397,6 @@ onBookmarksChanged(() => {
   indexReady = null;
 });
 
-/** 打开某个网址时，尽量用书签里的标题给它命名。 */
-function bookmarkTitle(url) {
-  const key = siteKey(url);
-  return indexReady?.items.find((it) => siteKey(it.url) === key)?.title || '';
-}
-
 // ================================================================== 面板
 // 面板区域可以滚动。被滚动区域截断的卡片也保持圆角：按可见部分给卡片加圆角裁切。
 let clipQueued = false;
@@ -445,7 +452,7 @@ new MutationObserver(() => {
 
 const panels = createPanels(panelsEl, {
   settings: () => S,
-  navigate: (url, mods, title) => visit(url, mods, title),
+  navigate: (url, mods) => go(url, mods),
   openSettings: (section) => (location.href = settingsUrl(section)),
   refreshWeather: (force) => renderWeather(force),
   focusSearch: () => input.focus(),
@@ -481,7 +488,7 @@ function onInput() {
     hideSuggest();
     return;
   }
-  model.history = S.recordHistory ? searchQueries(q, 3) : [];
+  model.history = S.recordHistory ? searchQueries(q, 2) : [];
   updateBookmarks(q);
   updateCalc(q);
 
@@ -706,9 +713,9 @@ function render() {
     );
   }
 
-  // 搜过的词：排在翻译之后、其他建议之前
+  // 搜过的词：排在翻译之后、其他建议之前。最多两条，同时有书签时只留一条：不能把搜索建议挤到下面去
   const shown = new Set();
-  for (const h of model.history) {
+  for (const h of model.history.slice(0, model.bookmarks.length ? 1 : 2)) {
     const i = items.push({ type: 'history', text: h.q }) - 1;
     shown.add(norm(h.q));
     html.push(queryRow(i, h.q, q, true));
@@ -815,27 +822,16 @@ function go(url, mods) {
   openUrl(url, navOpts(mods));
 }
 
-/** 打开网站：先记下这次访问（最多等 300ms，不拖慢跳转）。 */
-async function visit(url, mods, title = '') {
-  if (S.recordHistory) await withTimeout(recordVisit(url, title || bookmarkTitle(url)), 300);
-  go(url, mods);
-}
-
-/** 搜索的词明显是在找某个网站（如“github”“知乎”）时，也算半次访问。 */
+/** 记下搜过的词（打开网站不记录：常用网站用的是浏览器自己的「最常访问」列表）。 */
 async function recordSearch(q) {
-  if (!S.recordHistory) return;
-  const jobs = [recordQuery(q)];
-  const idx = indexReady || (await withTimeout(ensureIndex(), 120));
-  const hit = idx ? searchBookmarks(idx, q, 1)[0] : null;
-  if (hit && hit.score >= 80) jobs.push(recordVisit(hit.item.url, hit.item.title, 0.5));
-  await Promise.all(jobs);
+  if (S.recordHistory) await recordQuery(q);
 }
 
 function activate(i, mods) {
   const it = items[i];
   if (!it) return;
   if (it.type === 'calc') copyResult(it.copy);
-  else if (it.type === 'bookmark') visit(it.url, mods, it.text);
+  else if (it.type === 'bookmark') go(it.url, mods);
   else if (it.type === 'translate') runSearch(translateQuery(it.q), mods);
   else if (it.text) runSearch(it.text, mods);
 }
@@ -847,7 +843,7 @@ async function runSearch(text, mods = {}) {
   if (!q || searching) return;
   const direct = toUrl(q);
   if (direct) {
-    visit(direct, mods);
+    go(direct, mods);
     return;
   }
   const order = enabledOrder();
@@ -894,12 +890,37 @@ async function runSearch(text, mods = {}) {
 }
 
 // ================================================================== 事件
+// 实验性：打开新标签页时把光标放进搜索框（设置 › 搜索）。只放光标，保持空闲状态；
+// 开始输入或点一下搜索框，才进入搜索状态、展开面板。
+let quietFocusing = false;
+// 光标是悄悄放进去的、用户还没动过：切到别的标签页或程序再回来时，浏览器会对搜索框再触发一次 focus，
+// 那不是用户点了搜索框，保持空闲状态
+let quiet = false;
+function quietFocus() {
+  if (!S.focusOnOpen || !canFocusOnOpen || active || welcomeOpen() || dialogOpen()) return;
+  quietFocusing = true;
+  input.focus({ preventScroll: true });
+  quietFocusing = false;
+  quiet = document.activeElement === input;
+}
+
 input.addEventListener('focus', () => {
+  if (quietFocusing || (quiet && !active)) return;
   setActive(true);
   if (input.value.trim()) render();
 });
+// 光标已经在搜索框里时，点一下不会再触发 focus：在这里进入搜索状态
+input.addEventListener('pointerdown', () => {
+  if (!active) setActive(true);
+});
 input.addEventListener('input', onInput);
-input.addEventListener('blur', () => setTimeout(() => maybeDeactivate(), 160));
+input.addEventListener('blur', () => {
+  // 焦点在页面里移到了别处（不是整个页面失去焦点），光标就不再是悄悄放的那一下了
+  setTimeout(() => {
+    if (document.hasFocus() && document.activeElement !== input) quiet = false;
+  });
+  setTimeout(() => maybeDeactivate(), 160);
+});
 input.addEventListener('keydown', (e) => {
   if (e.isComposing || e.keyCode === 229) return;
   switch (e.key) {
@@ -943,6 +964,13 @@ input.addEventListener('keydown', (e) => {
         cycleEngine(e.shiftKey ? -1 : 1);
       }
       break;
+    case '/':
+      // 光标是悄悄放进来的（空闲状态）：和页面别处一样，「/」只用来进入搜索状态，不输入
+      if (!active && !input.value) {
+        e.preventDefault();
+        setActive(true);
+      }
+      break;
     case 'Delete':
       // Shift+Delete 删除选中的搜索记录（与浏览器地址栏一致）
       if (e.shiftKey && sel >= 0 && items[sel]?.type === 'history') {
@@ -961,6 +989,7 @@ form.addEventListener('mousedown', (e) => {
   if (e.target === form || e.target.closest('.lead')) {
     e.preventDefault();
     input.focus();
+    if (!active) setActive(true); // 光标本来就在搜索框里时，focus 不会再触发
   }
 });
 clearBtn.addEventListener('mousedown', (e) => e.preventDefault());
@@ -973,7 +1002,7 @@ clearBtn.addEventListener('click', () => {
 async function forget(text) {
   await removeQuery(text);
   const q = input.value.trim();
-  model.history = S.recordHistory && q ? searchQueries(q, 3) : [];
+  model.history = S.recordHistory && q ? searchQueries(q, 2) : [];
   render();
 }
 
@@ -1129,6 +1158,7 @@ addEventListener('pageshow', (e) => {
   Object.assign(model, { translation: null, history: [], bookmarks: [], queries: [] });
   input.blur();
   setActive(false);
+  quietFocus();
 });
 
 // ================================================================== 天气
@@ -1212,9 +1242,10 @@ onSettingsChanged((next) => {
     indexPromise = null;
     indexReady = null;
   }
-  if (changed(prev, S, ['panelOrder', 'panelEnabled', 'quickSites', 'quickAuto', 'notesShow', 'todoHideDone', 'weatherEnabled', 'weatherLocation']) && active) {
+  if (changed(prev, S, ['panelOrder', 'panelEnabled', 'quickSites', 'notesShow', 'todoHideDone', 'weatherEnabled', 'weatherLocation']) && active) {
     panels.renderAll();
   }
+  if (changed(prev, S, ['quickAuto'])) panels.refreshSites();
   if (override && S.engineEnabled[override] === false) override = null;
   if (changed(prev, S, ['customEngines'])) chip.dataset.eng = '';
   updateChip();
@@ -1228,6 +1259,9 @@ onWallpaperChanged(() => {
 onHistoryChanged(() => {
   if (active) panels.renderSites();
 });
+// 常用网站：页面打开时就取好浏览器的最常访问列表；在别的页面里给出或收回权限时重新读取
+panels.refreshSites();
+onTopSitesAccessChanged(() => panels.refreshSites());
 onNotesChanged(() => {
   if (active) panels.renderNotes();
 });
@@ -1251,5 +1285,6 @@ updateChip();
 renderWeather();
 renderQuote();
 if (!S.onboarded) openWelcomeFlow();
+else quietFocus();
 // 必应每日一图：到了新的一天再换（不阻塞首屏）
 setTimeout(refreshWallpaper, 1200);
