@@ -9,6 +9,7 @@ import { esc, snackbar, switchHtml } from './ui.js';
 import { storage, isExt, ext, manifestVersion, releaseTopSitesAccess } from './platform.js';
 import { wallpaper, wallpaperFile, restoreWallpaper, clearWallpaperFiles } from './wallpaper.js';
 import { t, tc, lang } from './i18n.js';
+import { settings } from './store.js';
 
 const APP = 'externalst';
 const FORMAT = 1;
@@ -151,7 +152,11 @@ export function backupSummary({ data: d }) {
 }
 
 export async function restoreBackup({ data: d }) {
-  if (isObj(d.settings)) await storage.set('sync', 'settings', { ...d.settings, onboarded: true });
+  if (isObj(d.settings)) {
+    // 旧备份里没有 newsSeen：已经关掉的「新功能」提示不因恢复旧备份再出现
+    const newsSeen = Math.max(Number(d.settings.newsSeen) || 0, settings()?.newsSeen || 0);
+    await storage.set('sync', 'settings', { ...d.settings, onboarded: true, newsSeen });
+  }
   if (isObj(d.notes)) await storage.set('local', 'notes', d.notes);
   if (isObj(d.history)) {
     const { sites, ...history } = d.history; // 旧版备份里的访问记录不再使用

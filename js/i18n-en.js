@@ -199,9 +199,32 @@ export default {
   '需要允许读取浏览器的「最常访问的网站」列表，只在本机使用':
     'This needs your permission to read your browser’s list of most visited sites. It’s only used on this device.',
   不用了: 'No thanks',
+  '还没打完，要找的就出来了。': 'Find it before you finish typing.',
+  '新功能：补全常去的网站、推荐常用网站': 'New: site completion and top sites from your history',
+  看看: 'Take a look',
+  不再显示: 'Don’t show again',
+  '有几项新功能。': 'A few new things.',
+  '输入网址开头的几个字母，就能补全常去的网站；常用网站也可以直接用浏览器里最常访问的网站。打开时，浏览器会请你允许读取最常访问列表，只在本机使用。这些都可以随时在设置里改。':
+    'Type the first few letters of an address to complete a site you visit often, and let your top sites come straight from the sites you visit most. When you turn these on, your browser asks you to allow reading your most visited sites, which stays on your device. You can change all of this in Settings any time.',
+  知道了: 'Got it',
+  '输入网址的开头就补全常去的网站，算式和汇率第一条就是答案，书签和搜过的词也会排进建议里。这些都可以随时在设置里改。':
+    'Type the start of an address and a site you visit often is completed. Sums and exchange rates are answered on the first line, and your bookmarks and past searches show up too. You can change any of this in Settings later.',
+  '像地址栏一样：输入网址开头的几个字母就补全，回车直接打开。打开时，浏览器会请你允许读取最常访问列表':
+    'Like the address bar: type the first few letters of a site and it’s completed. Press Enter to open it. When you turn this on, your browser asks you to allow reading your most visited sites.',
+  '打开就能直接打字。起始页会自己重新载入一次，从地址栏拿回光标': 'Start typing right away. The start page reloads itself once to take the cursor from the address bar.',
   允许: 'Allow',
   '没有得到授权，常用网站只显示你固定的网站': 'Permission not granted. Top sites will only show the sites you pin.',
   '可以随时在设置 › 面板里打开': 'You can turn it on any time in Settings › Panels',
+  回车打开: 'Press Enter to open',
+  补全常去的网站: 'Complete sites you visit often',
+  '像地址栏一样：输入网址开头的几个字母，补全浏览器里最常访问的网站，回车直接打开。打开时，浏览器会请你允许读取这份列表':
+    'Like the address bar: type the first few letters of a site and it’s completed from your browser’s most visited sites. Press Enter to open it. When you turn this on, your browser asks you to allow reading that list.',
+  '没有得到授权，搜索框不会补全网址': 'Permission not granted. The search box won’t complete addresses.',
+  '「补全常去的网站」也用这份最常访问列表，要一起打开吗？': '“Complete sites you visit often” uses the same list. Turn it on too?',
+  '「根据浏览记录推荐」也用这份最常访问列表，要一起打开吗？': '“Suggest from browsing history” uses the same list. Turn it on too?',
+  一起打开: 'Turn on',
+  显示几行: 'Rows',
+  常用网站最多显示几行: 'How many rows of top sites to show',
   '浏览器的「最常访问」列表还是空的。多去几次常用的网站，它们就会出现在这里':
     'Your browser’s list of most visited sites is still empty. Sites you visit often will show up here.',
   管理常用网站: 'Manage sites',
@@ -492,7 +515,6 @@ export default {
   在新标签页打开结果: 'Open results in a new tab',
   '⌘/Ctrl+回车：后台打开': '⌘/Ctrl+Enter opens in the background',
   打开新标签页时聚焦搜索框: 'Focus the search box in new tabs',
-  实验性: 'Experimental',
   '起始页会自己重新载入一次，从地址栏拿回光标；之后地址栏显示的是起始页的网址':
     'The start page reloads itself once to take the cursor from the address bar, which then shows the page’s address',
 
@@ -683,13 +705,13 @@ export default {
   '天气默认关闭。先选一个数据来源：<b>Open-Meteo</b> 免费、无需注册，打开就能用；<b>和风天气</b>需要注册一个免费账号，国内的数据更细致。选好城市后，天气会自动打开。':
     'Weather is off by default. First choose a data source: <b>Open-Meteo</b> is free and works without signing up; <b>QWeather</b> needs a free account and has more detailed data for China. Weather turns on once you choose a city.',
   '再多一点点。': 'Just a little more.',
-  '一言会安静地待在日期下方，也可以换成你自己写的句子。聚焦搜索框时，下方会出现常用网站、天气、待办与便签——顺序和去留都由你定。':
-    'A quote can sit quietly below the date, from Hitokoto (in Chinese) or from sentences you write yourself. When the search box is focused, your sites, weather, to-dos and notes appear below it — you decide which ones and in what order.',
+  '一言会安静地待在日期下方，也可以换成你自己写的句子。聚焦搜索框时，下方会出现常用网站、天气、待办与便签——顺序和去留都由你定。常用网站可以直接用浏览器里最常访问的网站。':
+    'A quote can sit quietly below the date, from Hitokoto (in Chinese) or from sentences you write yourself. When the search box is focused, your sites, weather, to-dos and notes appear below it — you decide which ones and in what order. Top sites can come straight from the sites you visit most in your browser.',
   '搜索，按你的方式。': 'Search, your way.',
   '默认使用浏览器设置里的搜索引擎。打开 ConConnect，按下回车的那一刻会检测各引擎能否连通，按你排好的顺序选用第一个能连通的。':
     'Searches use your browser’s default search engine. Turn on ConConnect, and each time you press Enter it checks which engines are reachable and uses the first one in your order.',
-  '数据都保存在你的浏览器里，不会发给开发者。输入的搜索词会发给搜索引擎获取联想，开启翻译时英文还会发给翻译服务；开启天气后，所在城市或位置会发给天气服务。':
-    'Your data stays in your browser and is never sent to the developer. What you type in the search box goes to the search engine for suggestions (and to the translation service when translation is on); with weather on, your city or location goes to the weather service.',
+  '数据都保存在你的浏览器里，不会发给开发者。输入的搜索词会发给搜索引擎获取联想，开启翻译时英文还会发给翻译服务；开启天气后，所在城市或位置会发给天气服务。常用网站推荐和网址补全要你允许后，才会在本机读取浏览器的最常访问列表。':
+    'Your data stays in your browser and is never sent to the developer. What you type in the search box goes to the search engine for suggestions (and to the translation service when translation is on); with weather on, your city or location goes to the weather service. Top site suggestions and address completion read your browser’s list of most visited sites on your device, and only after you allow it.',
   跳过: 'Skip',
   上一步: 'Back',
   从备份恢复: 'Restore from backup',

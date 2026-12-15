@@ -1,12 +1,14 @@
-// 首次打开时的欢迎页：选择外观与壁纸、选择天气来源、决定一言与面板，再设置搜索优先级。
-import { settings, updateSettings } from './store.js';
+// 首次打开时的欢迎页：选择外观与壁纸、选择天气来源、决定一言与面板（含常用网站），设置搜索优先级，最后是输入时的各种建议
+//（补全常去的网站、计算与换算、打开时聚焦搜索框等）。新功能放进这里，用户才知道有这些。
+// 同一个对话框也用来给从旧版本更新的人看「新功能」（openWelcome(dialog, { news: true })，见 store.js 的 NEWS）。
+import { settings, updateSettings, NEWS } from './store.js';
 import { icon } from './icons.js';
 import { openMenu } from './ui.js';
 import { pickBackup } from './data.js';
 import { LANGUAGE_OPTIONS } from './settings-ui.js';
 import { isEn, t } from './i18n.js';
 import { pingEngine } from './engines.js';
-import { storage } from './platform.js';
+import { storage, onTopSitesAccessChanged } from './platform.js';
 import { loadCustomQuotes } from './widgets.js';
 import {
   cardTheme,
@@ -14,23 +16,26 @@ import {
   cardHitokoto,
   cardWeather,
   cardPanels,
+  cardQuickSites,
   cardPing,
   cardEngines,
   cardSmart,
+  cardNewSearch,
   bindSettings,
   loadSecrets,
+  loadTopSitesAccess,
 } from './settings-ui.js';
 
 let secrets = {};
 let quotes = '';
 
-const STEPS = [
+const WELCOME_STEPS = [
   {
     title: '你好。',
     lead: '这里打开时只有时间、日期和一个搜索框。<br>其余的一切，都由你决定。先选一个你喜欢的样子。',
     body: (s) => cardWallpaper() + cardTheme(s),
     // 应用商店要求在扩展自己的界面里说明会处理哪些数据
-    note: '数据都保存在你的浏览器里，不会发给开发者。输入的搜索词会发给搜索引擎获取联想，开启翻译时英文还会发给翻译服务；开启天气后，所在城市或位置会发给天气服务。',
+    note: '数据都保存在你的浏览器里，不会发给开发者。输入的搜索词会发给搜索引擎获取联想，开启翻译时英文还会发给翻译服务；开启天气后，所在城市或位置会发给天气服务。常用网站推荐和网址补全要你允许后，才会在本机读取浏览器的最常访问列表。',
   },
   {
     title: '今天天气怎么样？',
@@ -39,27 +44,53 @@ const STEPS = [
   },
   {
     title: '再多一点点。',
-    lead: '一言会安静地待在日期下方，也可以换成你自己写的句子。聚焦搜索框时，下方会出现常用网站、天气、待办与便签——顺序和去留都由你定。',
-    body: (s) => cardHitokoto(s, quotes) + cardPanels(s),
+    lead: '一言会安静地待在日期下方，也可以换成你自己写的句子。聚焦搜索框时，下方会出现常用网站、天气、待办与便签——顺序和去留都由你定。常用网站可以直接用浏览器里最常访问的网站。',
+    body: (s) => cardHitokoto(s, quotes) + cardPanels(s) + cardQuickSites(s, { compact: true }),
   },
   {
     title: '搜索，按你的方式。',
     lead: '默认使用浏览器设置里的搜索引擎。打开 ConConnect，按下回车的那一刻会检测各引擎能否连通，按你排好的顺序选用第一个能连通的。',
-    body: (s) => cardPing(s, { compact: true }) + cardEngines(s, { compact: true }) + cardSmart(s),
+    body: (s) => cardPing(s, { compact: true }) + cardEngines(s, { compact: true }),
+    ping: true, // 这一步显示各引擎的连通状态
+  },
+  {
+    title: '还没打完，要找的就出来了。',
+    lead: '输入网址的开头就补全常去的网站，算式和汇率第一条就是答案，书签和搜过的词也会排进建议里。这些都可以随时在设置里改。',
+    body: (s) => cardSmart(s),
   },
 ];
 
-export function openWelcome(dialog) {
+// 从旧版本更新的人看的「新功能」（store.js 的 NEWS）：只有一步，列出要自己打开的几项
+const NEWS_STEPS = [
+  {
+    title: '有几项新功能。',
+    lead: '输入网址开头的几个字母，就能补全常去的网站；常用网站也可以直接用浏览器里最常访问的网站。打开时，浏览器会请你允许读取最常访问列表，只在本机使用。这些都可以随时在设置里改。',
+    body: (s) => cardQuickSites(s, { compact: true }) + cardNewSearch(s),
+  },
+];
+
+// 读取最常访问列表的权限变了（在欢迎页里给出，或在浏览器的扩展设置里收回）：开关跟着变。
+// 只登记一次（没法取消登记），交给当前打开的欢迎页；删除全部数据后欢迎页会在同一个页面里再打开一次
+let refreshAccess = null;
+onTopSitesAccessChanged(() => loadTopSitesAccess().then(() => refreshAccess?.()));
+
+/** news：给从旧版本更新的人看「新功能」，看完记下 newsSeen，不动 onboarded */
+export function openWelcome(dialog, { news = false } = {}) {
   if (dialog.open) return;
+  const STEPS = news ? NEWS_STEPS : WELCOME_STEPS;
   let step = 0;
 
   // 打开时把焦点放在对话框本身（而不是“下一步”），避免一打开就出现焦点框；键盘用户按 Tab 进入各控件
-  dialog.innerHTML = `<div class="wl" tabindex="-1" autofocus>
-    <header class="wl-head">
+  dialog.innerHTML = `<div class="wl${news ? ' wl-news' : ''}" tabindex="-1" autofocus>
+    ${
+      news
+        ? ''
+        : `<header class="wl-head">
       <div class="wl-dots" aria-hidden="true">${STEPS.map(() => '<i></i>').join('')}</div>
       <button type="button" class="btn text state wl-lang" data-wl="lang" aria-haspopup="menu">${icon('globe')}<span></span></button>
       <button type="button" class="btn text state" data-wl="skip">${t('跳过')}</button>
-    </header>
+    </header>`
+    }
     <div class="wl-body"></div>
     <footer class="wl-foot">
       <button type="button" class="btn text state" data-wl="prev">${t('上一步')}</button>
@@ -70,15 +101,19 @@ export function openWelcome(dialog) {
   </div>`;
 
   const body = dialog.querySelector('.wl-body');
-  Promise.all([loadSecrets(), loadCustomQuotes()]).then(([a, b]) => {
+  Promise.all([loadSecrets(), loadCustomQuotes(), loadTopSitesAccess()]).then(([a, b]) => {
     secrets = a;
-    quotes = b;
+    quotes = b; // 有没有读取最常访问列表的权限也在这时读好：第三步、第五步的开关要按它显示
   });
+  refreshAccess = () => dialog.open && render(0);
   const prevBtn = dialog.querySelector('[data-wl="prev"]');
   const restoreBtn = dialog.querySelector('[data-wl="restore"]');
   const langBtn = dialog.querySelector('[data-wl="lang"]');
   const nextBtn = dialog.querySelector('[data-wl="next"]');
   const binding = bindSettings(body, { rerender: () => render(0) });
+  // 欢迎页关掉后，挂在对话框（一直在页面上）上的监听一起摘掉：删除全部数据后欢迎页会在同一个页面里再打开，
+  // 不摘的话上一次的监听还在，它的 step 停在最后一步，点「下一步」就会把新的欢迎页关掉
+  const ac = new AbortController();
   const wl = dialog.querySelector('.wl');
   // 页眉、页脚的分隔线：只在还能往上 / 往下滚动时显示
   const edges = () => {
@@ -102,19 +137,23 @@ export function openWelcome(dialog) {
     body.scrollTop = dir === 0 ? scroll : 0;
     dialog.querySelectorAll('.wl-dots i').forEach((d, i) => d.classList.toggle('on', i === step));
     prevBtn.hidden = step === 0;
-    restoreBtn.hidden = step !== 0;
-    langBtn.lastChild.textContent = isEn() ? 'English' : '中文';
-    nextBtn.textContent = step === STEPS.length - 1 ? t('开始使用') : t('下一步');
+    restoreBtn.hidden = news || step !== 0;
+    if (langBtn) langBtn.lastChild.textContent = isEn() ? 'English' : '中文';
+    nextBtn.textContent = step < STEPS.length - 1 ? t('下一步') : news ? t('知道了') : t('开始使用');
     binding.refreshDynamic();
     ro.disconnect();
     ro.observe(body);
     ro.observe(body.firstElementChild);
     edges();
-    if (step === STEPS.length - 1 && s.pingEnabled) for (const id of s.engineOrder.filter((x) => s.engineEnabled[x] !== false)) pingEngine(id, s.pingTimeout);
+    if (st.ping && s.pingEnabled) for (const id of s.engineOrder.filter((x) => s.engineEnabled[x] !== false)) pingEngine(id, s.pingTimeout);
   }
 
+  let finishing = false;
   async function finish() {
-    await updateSettings({ onboarded: true });
+    if (finishing) return; // 关闭动画期间再按 Esc、连点最后一个按钮
+    finishing = true;
+    // 走完欢迎页的新用户已经见过这些功能，「新功能」提示直接记为看过
+    await updateSettings(news ? { newsSeen: NEWS } : { onboarded: true, newsSeen: NEWS });
     binding.destroy();
     const anim = dialog.animate(
       [
@@ -126,6 +165,8 @@ export function openWelcome(dialog) {
     // 页面在后台时动画不会推进，最多等 400ms 就直接关闭
     await Promise.race([anim.finished.catch(() => {}), new Promise((r) => setTimeout(r, 400))]);
     ro.disconnect();
+    refreshAccess = null;
+    ac.abort();
     dialog.close();
     dialog.innerHTML = '';
   }
@@ -156,15 +197,22 @@ export function openWelcome(dialog) {
         finish();
       }
     }
-  });
+  }, { signal: ac.signal });
   storage.onChanged((area, key, value) => {
-    if (area !== 'local') return;
+    if (area !== 'local' || ac.signal.aborted) return;
     if (key === 'quotes') quotes = value || '';
     if (key === 'secrets') secrets = { ...(value || {}) };
   });
 
-  // 欢迎页不因 Esc 意外关闭；需要时点“跳过”
-  dialog.addEventListener('cancel', (e) => e.preventDefault());
+  // 欢迎页不因 Esc 意外关闭；需要时点“跳过”。「新功能」可以按 Esc 关掉，和点「知道了」一样
+  dialog.addEventListener(
+    'cancel',
+    (e) => {
+      e.preventDefault();
+      if (news) finish();
+    },
+    { signal: ac.signal },
+  );
 
   render(1);
   dialog.showModal();

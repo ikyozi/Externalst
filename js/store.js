@@ -5,8 +5,16 @@ import { BUILTIN_IDS, DEFAULT_ENGINES, cleanEngineUrl, setCustomEngines } from '
 /** 内置引擎的 id；自定义引擎的 id 以 c- 开头，见 customEngines。 */
 export const ENGINE_IDS = BUILTIN_IDS;
 
+/**
+ * 「新功能」提示的编号。哪一版有值得告诉老用户的新功能，就加一：从旧版本更新、已经走完欢迎页的人，
+ * 起始页底部会出现一次提示（newsSeen < NEWS），点开看过或关掉后不再出现。走完欢迎页的新用户直接记为看过。
+ * 1：常用网站来自浏览器的最常访问列表、显示几行、补全常去的网站、打开新标签页时聚焦搜索框（1.3.0–1.4.0）
+ */
+export const NEWS = 1;
+
 export const DEFAULTS = Object.freeze({
   onboarded: false,
+  newsSeen: 0, // 看过的「新功能」提示编号，见 NEWS
 
   // 外观
   themeMode: 'system', // system | light | dark
@@ -28,7 +36,8 @@ export const DEFAULTS = Object.freeze({
   tabSwitchEngine: true, // 在搜索框里按 Tab 切换引擎
   unreachable: 'block', // block：都不通时不搜索；first：仍用首选引擎
   openInNewTab: false,
-  focusOnOpen: false, // 实验性：打开新标签页时把光标从地址栏拿回搜索框（见 boot.js）
+  siteComplete: true, // 像地址栏一样：输入网址开头的几个字母，补全常去的网站，回车直接打开（和「根据浏览记录推荐」共用 topSites 权限）
+  focusOnOpen: false, // 打开新标签页时把光标从地址栏拿回搜索框（Chrome、Edge，见 boot.js），默认关闭
   suggestEnabled: true,
   calcEnabled: true, // 计算与货币换算
   currencyTarget: 'auto', // 默认换算成：auto 跟随浏览器语言所在地区，或货币代码
@@ -57,6 +66,7 @@ export const DEFAULTS = Object.freeze({
   panelEnabled: { sites: true, weather: true, notes: true },
   quickSites: [], // 固定的网站 [{ url, title }]
   quickAuto: true, // 根据浏览记录推荐：浏览器的最常访问列表（topSites 是可选权限，第一次打开时才向浏览器申请）
+  quickRows: 1, // 常用网站最多显示几行（1–4）
   recordHistory: true, // 记住在起始页搜过的词
   notesShow: 'both', // both | todo | note
   todoHideDone: false,
@@ -82,6 +92,8 @@ function normalize(raw) {
   if (!ids.some((id) => s.engineEnabled[id] !== false)) s.engineEnabled.google = true;
   if (!Array.isArray(s.hitokotoTypes)) s.hitokotoTypes = [...DEFAULTS.hitokotoTypes];
   s.pingTimeout = Number(s.pingTimeout) || DEFAULTS.pingTimeout;
+  s.quickRows = Math.min(4, Math.max(1, Math.round(Number(s.quickRows)) || DEFAULTS.quickRows));
+  s.newsSeen = Math.max(0, Math.floor(Number(s.newsSeen)) || 0);
   const panels = Array.isArray(s.panelOrder) ? s.panelOrder.filter((id) => PANEL_IDS.includes(id)) : [];
   for (const id of PANEL_IDS) if (!panels.includes(id)) panels.push(id);
   s.panelOrder = [...new Set(panels)];
@@ -128,7 +140,8 @@ export async function updateSettings(patch) {
 }
 
 export async function resetSettings() {
-  current = mirror(normalize({ onboarded: true }));
+  // 恢复默认设置不是新装：看过的「新功能」提示不再出现
+  current = mirror(normalize({ onboarded: true, newsSeen: current.newsSeen }));
   await storage.set('sync', 'settings', current);
   return current;
 }

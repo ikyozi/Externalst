@@ -28,8 +28,23 @@ import {
 } from './notes.js';
 
 export const PANEL_IDS = ['sites', 'weather', 'notes'];
+
+// 「根据浏览记录推荐」和「补全常去的网站」用的是同一份浏览器的最常访问列表（同一个权限）：
+// 打开其中一个、另一个还关着时，提议一起打开
+const PARTNER = {
+  quickAuto: ['siteComplete', '「补全常去的网站」也用这份最常访问列表，要一起打开吗？'],
+  siteComplete: ['quickAuto', '「根据浏览记录推荐」也用这份最常访问列表，要一起打开吗？'],
+};
+export function offerPartner(s, key) {
+  const [other, text] = PARTNER[key] || [];
+  if (!other || s[other]) return;
+  snackbar(text, { action: t('一起打开'), duration: 8000, onAction: () => updateSettings({ [other]: true }) });
+}
 export const PANEL_NAMES = { sites: '常用网站', weather: '天气', notes: '待办与便签' };
-const MAX_TILES = 8;
+// 常用网站的图标：每行放几个取决于卡片的宽度（和 .tiles 的网格一样算），显示几行在设置里选（默认一行）
+const TILE_MIN = 78;
+const TILE_GAP = 2;
+const TILES_PAD = 20;
 
 // ================================================================== 网站图标
 const firstChar = (s) => ([...String(s).trim()][0] || '·').toUpperCase();
@@ -274,7 +289,7 @@ export function createPanels(root, ctx) {
   let sitesGen = 0;
   async function loadSites() {
     const gen = ++sitesGen;
-    const access = S().quickAuto ? await hasTopSitesAccess() : false;
+    const access = S().quickAuto || S().siteComplete ? await hasTopSitesAccess() : false;
     const list = access ? await browserTopSites() : [];
     if (gen !== sitesGen) return; // 期间又开始了一次读取，以后面那次为准
     Object.assign(sites, { access, list });
@@ -291,7 +306,13 @@ export function createPanels(root, ctx) {
   const wantsAuto = () => !!S().quickAuto;
   const needsAccess = () => wantsAuto() && sites.access === false;
 
-  function siteTiles() {
+  /** 最多放几个图标（含「添加」）：每行几个 × 几行。卡片还没排版时按一行 8 个算。 */
+  function capacity() {
+    const w = els.sites.clientWidth;
+    const perRow = w > 0 ? Math.max(1, Math.floor((w - TILES_PAD + TILE_GAP) / (TILE_MIN + TILE_GAP))) : 8;
+    return perRow * Math.max(1, S().quickRows || 1);
+  }
+  function siteTiles(cap = capacity()) {
     const s = S();
     const pinned = (s.quickSites || []).map((x) => ({ ...x, key: siteKey(x.url), pinned: true }));
     const taken = new Set(pinned.map((x) => x.key));
@@ -304,7 +325,7 @@ export function createPanels(root, ctx) {
         auto.push({ url: x.url, title: siteName(x.url, x.title), key, icon: x.icon, pinned: false });
       }
     }
-    return [...pinned, ...auto].slice(0, MAX_TILES);
+    return [...pinned, ...auto].slice(0, cap);
   }
 
   function sitesVisible() {
@@ -324,19 +345,22 @@ export function createPanels(root, ctx) {
       }
       if (!S().quickAuto) await updateSettings({ quickAuto: true });
       await refreshSites();
+      offerPartner(S(), 'quickAuto');
     });
   }
   async function disableAuto() {
     await updateSettings({ quickAuto: false });
-    await releaseTopSitesAccess();
+    if (!S().siteComplete) await releaseTopSitesAccess(); // 补全还开着时，它还要用这份列表
     await refreshSites();
   }
 
+  let shownCap = 0;
   function renderSites() {
-    const tiles = siteTiles();
+    const cap = (shownCap = capacity());
+    const tiles = siteTiles(cap);
     const el = els.sites;
     const add =
-      tiles.length < MAX_TILES
+      tiles.length < cap
         ? `<button type="button" class="tile tile-add state" data-act="site-add" title="${t('添加网站')}"><span class="avatar">${icon('add')}</span><span class="tile-label">${t('添加')}</span></button>`
         : '';
     // 想要推荐、但还没有权限（例如从旧版本升级上来）：在这里问一次
@@ -962,6 +986,10 @@ export function createPanels(root, ctx) {
     placeCaretAtEnd(body);
   }
 
+  new ResizeObserver(() => {
+    if (root.contains(els.sites) && capacity() !== shownCap) renderSites();
+  }).observe(els.sites);
+
   // ---------------------------------------------------------------- 编排
   /** 按设置的顺序摆放；天气与待办相邻时放进同一行。 */
   let arrangedSig = '';
@@ -1019,6 +1047,25 @@ export function createPanels(root, ctx) {
     },
     /** 页面打开时、权限或「根据浏览记录推荐」变了时，重新读取浏览器的最常访问列表。 */
     refreshSites,
+    /**
+     * 搜索框补全网址用的网站：浏览器的最常访问列表（常去的在前）在前，再加上固定的网站。
+     * 和常用网站的图标是同一份，但不限 8 个；不再推荐的不算。
+     */
+    completionSites() {
+      const out = [];
+      const seen = new Set();
+      const add = (x, icon, pinned) => {
+        const key = siteKey(x.url);
+        if (!key || seen.has(key) || (!pinned && isHiddenSite(key))) return;
+        seen.add(key);
+        out.push({ url: x.url, title: x.title || '', icon });
+      };
+      // 要先允许读取浏览器的最常访问列表；没有权限时不补全
+      if (S().siteComplete === false || !sites.access) return out;
+      for (const x of sites.list) add(x, x.icon, false);
+      for (const x of S().quickSites || []) add(x, '', true); // 固定的网站是你自己选的，不再推荐过也照样补全
+      return out;
+    },
     renderNotes(force) {
       if (root.contains(els.notes)) renderNotes(force);
     },

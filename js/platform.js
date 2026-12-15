@@ -6,7 +6,7 @@ export const ext = [globalThis.browser, globalThis.chrome].find((ns) => ns?.runt
 export const isExt = !!ext;
 // 是不是 Firefox：不能看有没有 browser 这套接口，新版 Chrome 也有（和 chrome 是两个对象）
 export const isFirefox = globalThis.location?.protocol === 'moz-extension:';
-// 「打开新标签页时聚焦搜索框」（实验性）只在 Chrome、Edge 里有效：Firefox 不会因为起始页换网址就把焦点交给页面，
+// 「打开新标签页时聚焦搜索框」只在 Chrome、Edge 里有效：Firefox 不会因为起始页换网址就把焦点交给页面，
 // 只有关掉原标签页、另开一个才行，那样会在「最近关闭的标签页」里留下一条，打乱「重新打开关闭的标签页」
 export const canFocusOnOpen = !isFirefox;
 

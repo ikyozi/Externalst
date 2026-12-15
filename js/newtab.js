@@ -1,7 +1,7 @@
 // 起始页主逻辑
 import { icon } from './icons.js';
 import { $, esc, debounce, snackbar, initRipple, openMenu, isMenuOpen, copyText, sleep } from './ui.js';
-import { loadSettings, onSettingsChanged, getSecret } from './store.js';
+import { loadSettings, onSettingsChanged, getSecret, updateSettings, NEWS } from './store.js';
 import { applyTheme, watchSystemTheme } from './theme.js';
 import {
   ENGINES,
@@ -40,7 +40,7 @@ import { setLang, translateDom, isEn, t, uiMessage } from './i18n.js';
 import { nextQuote, loadCustomQuotes } from './widgets.js';
 import { getWeather, formatTemp } from './weather.js';
 import { loadWallpaper, onWallpaperChanged, mountWallpaper, refreshWallpaper, themeSeed } from './wallpaper.js';
-import { loadHistory, onHistoryChanged, recordQuery, removeQuery, searchQueries, wasSearched } from './history.js';
+import { loadHistory, onHistoryChanged, recordQuery, removeQuery, searchQueries, wasSearched, siteKey, siteName } from './history.js';
 import { loadNotes, onNotesChanged } from './notes.js';
 import { createPanels } from './panels.js';
 
@@ -99,6 +99,8 @@ function layout() {
   const bottomGap = Math.max(32, Math.min(120, vh * 0.11));
   const sbIdle = vh - bottomGap - sbH;
   const heroIdle = Math.max(16, (sbIdle - clockH - dateH - quoteH) * 0.46);
+  // 日期（一言）和搜索框之间放得下「新功能」提示（英文两行时约 60px，上下各留空隙）才显示；窗口很矮时不显示
+  stage.classList.toggle('roomy', sbIdle - heroIdle - clockH - dateH - quoteH >= 96);
   const scale = vh < 640 ? 0.42 : 0.5;
   const activeTop = Math.max(16, Math.min(64, vh * 0.055));
   const sbActive = activeTop + clockH * scale + dateH + Math.max(18, vh * 0.03);
@@ -184,7 +186,7 @@ function maybeDeactivate(outside = false) {
   // 焦点落回 body 多半是面板重绘移除了获得焦点的元素（例如勾选待办），这时保持搜索状态
   if (!outside && (!ae || ae === document.body)) return;
   hideSuggest();
-  if (!input.value.trim()) setActive(false);
+  if (!query()) setActive(false);
 }
 
 // ================================================================== 引擎状态：绿 / 黄 / 红，悬停才显示延迟
@@ -467,14 +469,70 @@ panelsEl.addEventListener('mousedown', (e) => {
 panelsEl.addEventListener('focusout', () => setTimeout(() => maybeDeactivate(), 160));
 
 // ================================================================== 建议列表
-const model = { translation: null, calc: null, fx: null, history: [], bookmarks: [], queries: [], queriesEngine: null };
+const model = { site: null, translation: null, calc: null, fx: null, history: [], bookmarks: [], queries: [], queriesEngine: null };
+
+// ================================================================== 行内补全（像浏览器的地址栏）
+// 输入网址开头的几个字母（如「b」），按常去的程度找第一个匹配的网站（「bilibili.com」），把剩下的部分补进搜索框并选中；
+// 回车直接打开这个网站。继续输入会接着补全；退格、Delete、Esc 撤销补全；方向键、End 或点一下文字就接受补全。
+// 网站来自常用网站：浏览器的最常访问列表（要先允许）和你固定的网站，不再推荐的不算。
+let completion = null; // { typed: 输入的部分, text: 补全后的整段, site }
+/** 输入的内容：有补全时只算用户自己打的那部分。 */
+const query = () => (completion ? completion.typed : input.value).trim();
+const HOST_LIKE = /^[a-z0-9][a-z0-9.-]*$/i;
+const hostsOf = (url) => {
+  try {
+    const h = new URL(url).hostname.toLowerCase();
+    const k = h.replace(/^www\./, '');
+    return k === h ? [k] : [k, h];
+  } catch {
+    return [];
+  }
+};
+/** 第一个以输入开头的网站（常去的排在前面）：{ site, host } */
+function matchSite(typed) {
+  if (S.siteComplete === false || !HOST_LIKE.test(typed)) return null;
+  const low = typed.toLowerCase();
+  for (const site of panels.completionSites()) {
+    for (const host of hostsOf(site.url)) if (host.startsWith(low)) return { site, host };
+  }
+  return null;
+}
+// 中文输入法：组字时不能改搜索框里的字（会打断输入法），先在建议里列出会补全的网站；字母上屏之后（如按回车）再补进去
+let composing = false;
+/** 光标在末尾时，把输入补成第一个匹配的网站。 */
+function completeAtEnd() {
+  completion = null;
+  if (S.siteComplete === false || composing) return false;
+  const v = input.value;
+  if (input.selectionStart !== v.length || input.selectionEnd !== v.length) return false;
+  const m = matchSite(v);
+  if (!m || m.host.length <= v.length) return false;
+  const text = v + m.host.slice(v.length); // 已经打的部分保留原样（大小写不变）
+  completion = { typed: v, text, site: m.site };
+  input.value = text;
+  input.setSelectionRange(v.length, text.length);
+  return true;
+}
+/** 打字时补全；删除、粘贴、输入法组字时不补。 */
+function applyCompletion(e) {
+  completion = null;
+  if (e.isComposing || e.inputType !== 'insertText') return;
+  completeAtEnd();
+}
+/** 撤销补全，回到自己打的内容。 */
+function dropCompletion() {
+  if (!completion) return false;
+  input.value = completion.typed;
+  completion = null;
+  return true;
+}
 let items = [];
 let sel = -1;
 let translateCtrl = null;
 let suggestCtrl = null;
 
 function onInput() {
-  const q = input.value.trim();
+  const q = query();
   clearBtn.hidden = !input.value;
   stage.classList.toggle('typing', !!q);
   if (!active) setActive(true);
@@ -484,16 +542,19 @@ function onInput() {
     runSuggest.cancel();
     translateCtrl?.abort();
     suggestCtrl?.abort();
-    Object.assign(model, { translation: null, calc: null, fx: null, history: [], bookmarks: [], queries: [] });
+    Object.assign(model, { site: null, translation: null, calc: null, fx: null, history: [], bookmarks: [], queries: [] });
     hideSuggest();
     return;
   }
+  // 补全的网站；没有补全时，输入正好是某个网站的网址也算；输入法还在组字时，先列出上屏后会补全的网站
+  const m = completion ? null : matchSite(q);
+  model.site = completion ? completion.site : m && (composing || m.host === q.toLowerCase()) ? m.site : null;
   model.history = S.recordHistory ? searchQueries(q, 2) : [];
   updateBookmarks(q);
   updateCalc(q);
 
   // 算式和金额不再翻译
-  if (translateOn() && isEnglish(q) && !toUrl(q) && !model.calc && !model.fx) {
+  if (translateOn() && isEnglish(q) && !toUrl(q) && !model.calc && !model.fx && !model.site) {
     const prev = model.translation;
     model.translation = { ...(prev || { text: '' }), q, state: 'loading' };
     runTranslate(q);
@@ -554,7 +615,7 @@ async function updateBookmarks(q) {
     return;
   }
   const idx = await ensureIndex();
-  if (input.value.trim() !== q) return;
+  if (query() !== q) return;
   model.bookmarks = idx ? searchBookmarks(idx, q, 4) : [];
   render();
 }
@@ -577,10 +638,10 @@ const runTranslate = debounce(async (q) => {
       googleReachable,
       signal: ctrl.signal,
     });
-    if (input.value.trim() !== q) return;
+    if (query() !== q) return;
     model.translation = norm(res.text) === norm(q) ? null : { q, state: 'done', ...res };
   } catch {
-    if (ctrl.signal.aborted || input.value.trim() !== q) return;
+    if (ctrl.signal.aborted || query() !== q) return;
     model.translation = null;
   }
   render();
@@ -607,7 +668,7 @@ const runSuggest = debounce(async (q) => {
   try {
     const signal = AbortSignal.any([ctrl.signal, AbortSignal.timeout(3500)]);
     const all = await fetchSuggestions(engine, q, signal);
-    if (input.value.trim() !== q) return;
+    if (query() !== q) return;
     const nq = norm(q);
     model.queries = all.filter((s) => norm(s) !== nq).slice(0, 8);
     model.queriesEngine = engine;
@@ -619,7 +680,7 @@ const runSuggest = debounce(async (q) => {
 }, 120);
 
 function refreshSuggestEngine(force = false) {
-  const q = input.value.trim();
+  const q = query();
   if (!q || !S.suggestEnabled || !active) return;
   const e = suggestEngine();
   if (force || e !== model.queriesEngine) runSuggest(q);
@@ -665,13 +726,31 @@ function queryRow(i, text, q, searched) {
 }
 
 function render() {
-  const q = input.value.trim();
+  const q = query();
   if (!q || document.activeElement !== input) {
     if (!q) hideSuggest();
     return;
   }
   items = [];
   const html = [];
+
+  // 补全的网站排在最前：回车打开的就是它
+  if (model.site) {
+    const s = model.site;
+    const i = items.push({ type: 'site', url: s.url, text: s.title }) - 1;
+    const fav = s.icon || faviconUrl(s.url, 32);
+    const lead = fav ? `<img class="s-fav" src="${esc(fav)}" alt="">` : `<span class="s-letter">${esc(firstChar(s.title || siteKey(s.url)))}</span>`;
+    html.push(
+      `<div class="s-item s-site" role="option" id="s-${i}" data-i="${i}">` +
+        `<span class="s-lead">${lead}</span>` +
+        `<span class="s-text"><span class="s-title">${esc(s.title || siteName(s.url))}</span>` +
+        `<span class="s-sub"><span class="url">${esc(siteKey(s.url))}</span>${
+          composing ? '' : `<span class="s-hint">${icon('open', 'xs')}${esc(t('回车打开'))}</span>` // 组字时回车是上屏
+        }</span></span>` +
+        `<span class="s-lead s-trail">${icon('open', 'sm')}</span>` +
+        '</div>',
+    );
+  }
 
   // 计算结果、换算结果排在最前；回车或点击都是复制结果
   const c = model.calc || (model.fx?.state === 'done' ? model.fx : null);
@@ -794,7 +873,7 @@ function applySel(scroll = true) {
 
 function move(d) {
   if (list.hidden) {
-    if (input.value.trim()) render();
+    if (query()) render();
     return;
   }
   if (!items.length) return;
@@ -805,6 +884,7 @@ function move(d) {
 }
 
 function fill(text) {
+  completion = null;
   input.value = text;
   input.focus();
   input.setSelectionRange(text.length, text.length);
@@ -831,7 +911,7 @@ function activate(i, mods) {
   const it = items[i];
   if (!it) return;
   if (it.type === 'calc') copyResult(it.copy);
-  else if (it.type === 'bookmark') go(it.url, mods);
+  else if (it.type === 'site' || it.type === 'bookmark') go(it.url, mods);
   else if (it.type === 'translate') runSearch(translateQuery(it.q), mods);
   else if (it.text) runSearch(it.text, mods);
 }
@@ -890,7 +970,7 @@ async function runSearch(text, mods = {}) {
 }
 
 // ================================================================== 事件
-// 实验性：打开新标签页时把光标放进搜索框（设置 › 搜索）。只放光标，保持空闲状态；
+// 打开新标签页时把光标放进搜索框（设置 › 搜索，默认关闭）。只放光标，保持空闲状态；
 // 开始输入或点一下搜索框，才进入搜索状态、展开面板。
 let quietFocusing = false;
 // 光标是悄悄放进去的、用户还没动过：切到别的标签页或程序再回来时，浏览器会对搜索框再触发一次 focus，
@@ -907,14 +987,38 @@ function quietFocus() {
 input.addEventListener('focus', () => {
   if (quietFocusing || (quiet && !active)) return;
   setActive(true);
-  if (input.value.trim()) render();
+  if (query()) render();
 });
 // 光标已经在搜索框里时，点一下不会再触发 focus：在这里进入搜索状态
 input.addEventListener('pointerdown', () => {
   if (!active) setActive(true);
 });
-input.addEventListener('input', onInput);
+input.addEventListener('input', (e) => {
+  applyCompletion(e);
+  onInput();
+});
+input.addEventListener('compositionstart', () => {
+  composing = true;
+});
+input.addEventListener('compositionend', () => {
+  composing = false;
+  // 上屏之后再补全（放到下一轮：有的浏览器在 compositionend 之后还会再发一次 input）
+  setTimeout(() => {
+    if (document.activeElement !== input || composing) return;
+    completeAtEnd();
+    onInput();
+  });
+});
+// 点一下文字（选区变了）就是接受补全：之后按整段文字联想
+input.addEventListener('pointerup', () => {
+  if (completion && (input.selectionStart !== completion.typed.length || input.selectionEnd !== completion.text.length)) {
+    completion = null;
+    onInput();
+  }
+});
 input.addEventListener('blur', () => {
+  // 离开搜索框时撤销没有确认的补全
+  if (dropCompletion()) onInput();
   // 焦点在页面里移到了别处（不是整个页面失去焦点），光标就不再是悄悄放的那一下了
   setTimeout(() => {
     if (document.hasFocus() && document.activeElement !== input) quiet = false;
@@ -936,12 +1040,17 @@ input.addEventListener('keydown', (e) => {
       e.preventDefault();
       const mods = { meta: e.metaKey || e.ctrlKey, shift: e.shiftKey };
       if (sel >= 0 && !list.hidden) activate(sel, mods);
+      else if (model.site) go(model.site.url, mods); // 补全的（或正好输入了）常去网站：直接打开
       else runSearch(input.value, mods);
       break;
     }
     case 'Escape':
       e.preventDefault();
-      if (!list.hidden && sel >= 0) {
+      if (dropCompletion()) {
+        onInput();
+        model.site = null; // 按了 Esc 就是不要这个网站
+        render();
+      } else if (!list.hidden && sel >= 0) {
         sel = -1;
         applySel();
       } else if (!list.hidden) {
@@ -971,6 +1080,16 @@ input.addEventListener('keydown', (e) => {
         setActive(true);
       }
       break;
+    case 'ArrowLeft':
+    case 'ArrowRight':
+    case 'Home':
+    case 'End':
+      // 移动光标就是接受补全：光标照常移动，之后按整段文字联想
+      if (completion) {
+        completion = null;
+        queueMicrotask(onInput);
+      }
+      break;
     case 'Delete':
       // Shift+Delete 删除选中的搜索记录（与浏览器地址栏一致）
       if (e.shiftKey && sel >= 0 && items[sel]?.type === 'history') {
@@ -983,7 +1102,8 @@ input.addEventListener('keydown', (e) => {
 });
 form.addEventListener('submit', (e) => {
   e.preventDefault();
-  runSearch(input.value);
+  if (model.site) go(model.site.url);
+  else runSearch(input.value);
 });
 form.addEventListener('mousedown', (e) => {
   if (e.target === form || e.target.closest('.lead')) {
@@ -994,6 +1114,7 @@ form.addEventListener('mousedown', (e) => {
 });
 clearBtn.addEventListener('mousedown', (e) => e.preventDefault());
 clearBtn.addEventListener('click', () => {
+  completion = null;
   input.value = '';
   onInput();
   input.focus();
@@ -1001,7 +1122,7 @@ clearBtn.addEventListener('click', () => {
 
 async function forget(text) {
   await removeQuery(text);
-  const q = input.value.trim();
+  const q = query();
   model.history = S.recordHistory && q ? searchQueries(q, 2) : [];
   render();
 }
@@ -1110,7 +1231,7 @@ addEventListener(
     gesture.t = now;
     gesture.sum += dy;
     if (!active && gesture.sum > GESTURE_MIN) gestureTrigger(true);
-    else if (active && gesture.fromTop && gesture.sum < -GESTURE_MIN && !input.value.trim() && !editingInPanels()) gestureTrigger(false);
+    else if (active && gesture.fromTop && gesture.sum < -GESTURE_MIN && !query() && !editingInPanels()) gestureTrigger(false);
   },
   { passive: true },
 );
@@ -1135,7 +1256,7 @@ addEventListener(
     const dy = pt.clientY - start.y;
     if (Math.abs(dy) < 50 || Math.abs(dx) > Math.abs(dy)) return;
     if (!active && dy < 0) gestureTrigger(true);
-    else if (active && dy > 0 && start.fromTop && !input.value.trim() && !editingInPanels()) gestureTrigger(false);
+    else if (active && dy > 0 && start.fromTop && !query() && !editingInPanels()) gestureTrigger(false);
   },
   { passive: true },
 );
@@ -1152,10 +1273,11 @@ clockEl.addEventListener('keydown', (e) => {
 // 从搜索结果返回（往返缓存恢复）时回到空闲状态
 addEventListener('pageshow', (e) => {
   if (!e.persisted) return;
+  completion = null;
   input.value = '';
   clearBtn.hidden = true;
   stage.classList.remove('typing');
-  Object.assign(model, { translation: null, history: [], bookmarks: [], queries: [] });
+  Object.assign(model, { site: null, translation: null, history: [], bookmarks: [], queries: [] });
   input.blur();
   setActive(false);
   quietFocus();
@@ -1242,14 +1364,15 @@ onSettingsChanged((next) => {
     indexPromise = null;
     indexReady = null;
   }
-  if (changed(prev, S, ['panelOrder', 'panelEnabled', 'quickSites', 'notesShow', 'todoHideDone', 'weatherEnabled', 'weatherLocation']) && active) {
+  if (changed(prev, S, ['panelOrder', 'panelEnabled', 'quickSites', 'quickRows', 'notesShow', 'todoHideDone', 'weatherEnabled', 'weatherLocation']) && active) {
     panels.renderAll();
   }
-  if (changed(prev, S, ['quickAuto'])) panels.refreshSites();
+  if (changed(prev, S, ['quickAuto', 'siteComplete'])) panels.refreshSites();
   if (override && S.engineEnabled[override] === false) override = null;
   if (changed(prev, S, ['customEngines'])) chip.dataset.eng = '';
   updateChip();
   if (!S.onboarded && !welcomeOpen()) openWelcomeFlow();
+  syncNews();
 });
 
 onWallpaperChanged(() => {
@@ -1281,10 +1404,47 @@ async function openWelcomeFlow() {
   openWelcome(welcomeDialog);
 }
 
+// ================================================================== 从旧版本更新：「新功能」提示
+// 已经走完欢迎页、还没看过这次新功能的人（newsSeen < NEWS，见 store.js）在搜索框上方看到一条提示。
+// 只在空闲时显示（聚焦搜索后藏起来，不挡面板）；点「看看」打开「新功能」（和欢迎页同一个对话框，开关就在里面），
+// 看过或点 × 后不再出现（设置会同步，别的设备上也不再出现）
+let newsEl = null;
+function syncNews() {
+  const want = S.onboarded && S.newsSeen < NEWS && !welcomeOpen();
+  if (!want) {
+    if (newsEl) {
+      const el = newsEl;
+      newsEl = null;
+      el.classList.add('out');
+      setTimeout(() => el.remove(), 300);
+    }
+    return;
+  }
+  if (newsEl) return;
+  newsEl = document.createElement('div');
+  newsEl.className = 'news-chip glass';
+  newsEl.setAttribute('role', 'status');
+  newsEl.innerHTML = `${icon('sparkle')}<span class="news-text">${esc(t('新功能：补全常去的网站、推荐常用网站'))}</span>
+    <button type="button" class="btn text state" data-news="open">${esc(t('看看'))}</button>
+    <button type="button" class="icon-btn sm state" data-news="close" aria-label="${esc(t('不再显示'))}" title="${esc(t('不再显示'))}">${icon('close')}</button>`;
+  newsEl.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-news]');
+    if (b?.dataset.news === 'open') openNews();
+    else if (b) updateSettings({ newsSeen: NEWS });
+  });
+  stage.append(newsEl); // 放在 .stage 里：位置跟着搜索框（--sb-y-idle），聚焦搜索时一起藏起来
+}
+async function openNews() {
+  const { openWelcome } = await import('./welcome.js');
+  openWelcome(welcomeDialog, { news: true });
+  syncNews(); // 对话框开着时不显示提示；看完会记下 newsSeen
+}
+
 updateChip();
 renderWeather();
 renderQuote();
 if (!S.onboarded) openWelcomeFlow();
 else quietFocus();
+syncNews();
 // 必应每日一图：到了新的一天再换（不阻塞首屏）
 setTimeout(refreshWallpaper, 1200);

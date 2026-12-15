@@ -175,7 +175,7 @@ onHistoryChanged(() => {
 // 在起始页或浏览器的扩展管理页里给出、收回了读取最常访问列表的权限
 onTopSitesAccessChanged(async () => {
   await loadTopSitesAccess();
-  if (currentId() === 'panels' && !typing()) render();
+  if (['panels', 'search'].includes(currentId()) && !typing()) render();
 });
 onNotesChanged(() => {
   if (currentId() === 'panels' && !typing()) render();

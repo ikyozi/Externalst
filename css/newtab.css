@@ -1769,6 +1769,68 @@ body {
   outline-offset: 1.5px;
 }
 
+/* ------------------------------------------------------------ 从旧版本更新：「新功能」提示
+   在空闲时的搜索框上方；聚焦搜索时很快淡出，回到空闲时等搜索框落下来再淡入 */
+.news-chip {
+  position: absolute;
+  top: var(--sb-y-idle, 78vh);
+  left: 50%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  max-width: min(560px, calc(100vw - 48px));
+  min-height: 40px;
+  padding: 0 4px 0 12px;
+  border-radius: 20px;
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: 0.25px;
+  color: var(--md-sys-color-on-surface);
+  transform: translate(-50%, calc(-100% - 16px));
+  transition: opacity 250ms var(--md-sys-motion-standard) 300ms, transform 250ms var(--md-sys-motion-standard) 300ms,
+    visibility 0s;
+  animation: news-in 450ms var(--md-sys-motion-emphasized-decel) 250ms backwards;
+}
+.news-chip > .ic {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--md-sys-color-primary);
+}
+.news-chip .news-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 10px 4px 10px 8px;
+}
+.news-chip .btn.text {
+  flex: none;
+}
+.news-chip .icon-btn {
+  flex: none;
+  color: var(--md-sys-color-on-surface-variant);
+}
+.stage[data-state="active"] .news-chip,
+.news-chip.out {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 8px));
+  transition: opacity 120ms var(--md-sys-motion-standard), transform 120ms var(--md-sys-motion-standard),
+    visibility 0s linear 120ms;
+}
+/* 日期和搜索框之间放不下时不显示（见 newtab.js 的 layout） */
+.stage:not(.roomy) .news-chip {
+  display: none;
+}
+@keyframes news-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-100% - 6px));
+  }
+}
+
 /* ------------------------------------------------------------ 欢迎页 */
 dialog.welcome {
   width: min(600px, calc(100vw - 32px));
@@ -1811,6 +1873,10 @@ dialog.welcome {
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: thin;
+}
+/* 「新功能」没有页眉 */
+.wl.wl-news .wl-body {
+  padding-top: 28px;
 }
 /* 内容可以继续滚动时，用分隔线提示页眉、页脚之外还有内容 */
 .wl-head,

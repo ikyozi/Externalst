@@ -14,7 +14,7 @@ import { getBookmarkTree, hasBookmarks, storage, canFocusOnOpen, hasTopSitesAcce
 import { wallpaper, hasWallpaper, setNone, setUpload, setUrl, setBing, setLook, previewSrc } from './wallpaper.js';
 import { clearQueries, historyStats, siteKey, unhideAllSites } from './history.js';
 import { notesData } from './notes.js';
-import { avatarHtml, hydrateAvatars, openSiteDialog, PANEL_NAMES } from './panels.js';
+import { avatarHtml, hydrateAvatars, openSiteDialog, PANEL_NAMES, offerPartner } from './panels.js';
 import { openExportDialog, pickBackup, openWipeDialog } from './data.js';
 import { isEn, t, uiError, uiMessage } from './i18n.js';
 
@@ -271,6 +271,16 @@ export function cardSearchBehavior(s) {
   return `<section class="card">
     <h3 class="card-title">${t('搜索框')}</h3>
     ${switchRow('suggestEnabled', s, { icon: 'search', title: '搜索联想', sub: '显示搜索引擎的建议', titleText: '搜索联想' })}
+    ${switchRow(
+      'siteComplete',
+      { siteComplete: !!s.siteComplete && topSitesAccess },
+      {
+        icon: 'open',
+        title: '补全常去的网站',
+        sub: '像地址栏一样：输入网址开头的几个字母，补全浏览器里最常访问的网站，回车直接打开。打开时，浏览器会请你允许读取这份列表',
+        titleText: '补全常去的网站',
+      },
+    )}
     ${switchRow('calcEnabled', s, { icon: 'calculate', title: '计算与货币换算', sub: '输入算式或金额时，第一条显示结果，点一下即可复制', titleText: '计算与货币换算' })}
     ${row({
       icon: 'currency',
@@ -289,7 +299,6 @@ export function cardSearchBehavior(s) {
         ? switchRow('focusOnOpen', s, {
             icon: 'edit',
             title: '打开新标签页时聚焦搜索框',
-            badge: '实验性',
             sub: '起始页会自己重新载入一次，从地址栏拿回光标；之后地址栏显示的是起始页的网址',
             titleText: '打开新标签页时聚焦搜索框',
           })
@@ -336,7 +345,8 @@ export function cardPanels(s) {
   </section>`;
 }
 
-export function cardQuickSites(s) {
+/** compact：欢迎页用，只有「根据浏览记录推荐」和「显示几行」 */
+export function cardQuickSites(s, { compact = false } = {}) {
   const list = s.quickSites || [];
   const rows = list
     .map(
@@ -362,8 +372,9 @@ export function cardQuickSites(s) {
         titleText: '根据浏览记录推荐',
       },
     )}
-    ${
-      hidden
+    ${row({ icon: 'apps', title: '显示几行', sub: '常用网站最多显示几行', control: segHtml('quickRows', [[1, '1'], [2, '2'], [3, '3'], [4, '4']], s.quickRows) })}
+    ${compact ? '</section>' : ''}${
+      compact ? '' : hidden
         ? row({
             tag: 'button',
             attrs: 'type="button" data-action="sites-unhide"',
@@ -372,11 +383,15 @@ export function cardQuickSites(s) {
             sub: t('已有 {n} 个网站不再推荐', { n: hidden }),
           })
         : ''
-    }
+    }${
+      compact
+        ? ''
+        : `
     <div class="row two">${icon('pin')}<span class="row-text"><span class="row-title">${t('固定的网站')}</span><span class="row-sub">${t('始终排在最前')}</span></span>
       <button type="button" class="btn tonal state" data-action="site-add">${icon('add')}${t('添加')}</button></div>
     ${list.length ? `<ul class="site-list">${rows}</ul>` : `<p class="card-desc empty-note">${t('还没有固定的网站。也可以在起始页的网站图标上点“⋮”固定。')}</p>`}
-  </section>`;
+  </section>`
+    }`;
 }
 
 export function cardNotes(s) {
@@ -483,13 +498,49 @@ export function cardSynonyms(s) {
   </section>`;
 }
 
+// 补全常去的网站：和「根据浏览记录推荐」共用读取最常访问列表的权限（打开时浏览器会问），有权限才显示为打开
+const siteCompleteRow = (s) =>
+  switchRow(
+    'siteComplete',
+    { siteComplete: !!s.siteComplete && topSitesAccess },
+    {
+      icon: 'open',
+      title: '补全常去的网站',
+      sub: '像地址栏一样：输入网址开头的几个字母就补全，回车直接打开。打开时，浏览器会请你允许读取最常访问列表',
+      titleText: '补全常去的网站',
+    },
+  );
+// 打开新标签页时聚焦搜索框：Firefox 里做不到，不显示
+const focusOnOpenRow = (s) =>
+  canFocusOnOpen
+    ? switchRow('focusOnOpen', s, {
+        icon: 'edit',
+        title: '打开新标签页时聚焦搜索框',
+        sub: '打开就能直接打字。起始页会自己重新载入一次，从地址栏拿回光标',
+        titleText: '打开新标签页时聚焦搜索框',
+      })
+    : '';
+
+/** 欢迎页最后一步：输入时的各种建议 */
 export function cardSmart(s) {
   return `<section class="card">
     <h3 class="card-title">${t('更聪明的建议')}</h3>
+    ${siteCompleteRow(s)}
+    ${switchRow('calcEnabled', s, { icon: 'calculate', title: '计算与货币换算', sub: '输入算式或金额时，第一条显示结果，点一下即可复制', titleText: '计算与货币换算' })}
     ${switchRow('translateEnabled', { translateEnabled: s.translateEnabled ?? !isEn() }, { icon: 'translate', title: '英文自动翻译', sub: '译文置于建议首位', titleText: '英文自动翻译' })}
     ${switchRow('bookmarksEnabled', s, { icon: 'bookmark', title: '书签联想', sub: '匹配书签及近义词，本地处理', titleText: '书签联想' })}
     ${switchRow('suggestEnabled', s, { icon: 'search', title: '搜索联想', sub: '显示搜索引擎的建议', titleText: '搜索联想' })}
     ${switchRow('recordHistory', s, { icon: 'restore', title: '记住搜过的词', sub: '输入时排在前面，只保存在本机', titleText: '记住搜过的词' })}
+    ${focusOnOpenRow(s)}
+  </section>`;
+}
+
+/** 更新后的「新功能」：搜索框新增的两项 */
+export function cardNewSearch(s) {
+  return `<section class="card">
+    <h3 class="card-title">${t('搜索框')}</h3>
+    ${siteCompleteRow(s)}
+    ${focusOnOpenRow(s)}
   </section>`;
 }
 
@@ -758,21 +809,27 @@ export function bindSettings(root, { rerender, onWelcome } = {}) {
   // ---------------------------------------------------------------- 开关、单选、下拉、文本
   root.addEventListener('change', async (e) => {
     const el = e.target;
-    // 根据浏览记录推荐：打开时先向浏览器要权限（要在这次操作里直接调用，前面不能 await），关闭时交还
-    if (el.matches('input[role="switch"][data-key="quickAuto"]')) {
+    // 根据浏览记录推荐、补全常去的网站：都要读取浏览器的最常访问列表。
+    // 打开时先向浏览器要权限（要在这次操作里直接调用，前面不能 await），另一项还关着就提议一起打开；两项都关了才交还权限
+    if (el.matches('input[role="switch"][data-key="quickAuto"], input[role="switch"][data-key="siteComplete"]')) {
+      const key = el.dataset.key;
       if (el.checked) {
         const granted = await requestTopSitesAccess();
         topSitesAccess = granted;
         if (!granted) {
           el.checked = false;
-          snackbar('没有得到授权，常用网站只显示你固定的网站');
+          snackbar(key === 'quickAuto' ? '没有得到授权，常用网站只显示你固定的网站' : '没有得到授权，搜索框不会补全网址');
           return;
         }
-        await save({ quickAuto: true });
+        await save({ [key]: true });
+        offerPartner(settings(), key);
       } else {
-        topSitesAccess = false;
-        await save({ quickAuto: false });
-        await releaseTopSitesAccess();
+        await save({ [key]: false });
+        const s = settings();
+        if (!s.quickAuto && !s.siteComplete) {
+          topSitesAccess = false;
+          await releaseTopSitesAccess();
+        }
       }
       return;
     }
