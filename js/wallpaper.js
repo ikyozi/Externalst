@@ -1,5 +1,5 @@
 // 壁纸：无 / 必应每日一图 / 本地图片 / 图片链接。
-// - 原图存在 IndexedDB；另存一张小尺寸预览到 localStorage，boot.js 在首帧前就把它铺上，打开新标签页不闪烁；
+// - 原图存在 IndexedDB；localStorage 里缓存小文件的原图或大文件的预览，boot.js 在首帧前就把它铺上；
 // - 分析图片：提取主题色（可关闭），并按时间、日期所在区域的亮度决定文字用浅色还是深色。
 // 壁纸只存在本机（storage.local），不随账号同步。
 import { storage, xfetch } from './platform.js';
@@ -46,10 +46,10 @@ const listeners = new Set();
 let watching = false;
 const emit = (external) => listeners.forEach((cb) => cb(state, { external }));
 
-async function save(patch) {
+async function save(patch, boot) {
   state = normalize({ ...state, ...patch });
   await storage.set('local', 'wallpaper', state);
-  await writeBoot();
+  await writeBoot(boot);
   emit(false);
   return state;
 }
@@ -248,30 +248,32 @@ async function ingest(blob) {
     const info = analyze(bmp);
     await putFile(FILE, full);
     await putFile(PREVIEW, preview);
-    return { ...info, preview };
+    // 小文件首帧就显示最终图，避免每次打开都重新解码和替换；大图不塞进同步存储。
+    const boot = full.size <= 256 * 1024 ? { img: await blobToDataUrl(full), full: true } : { img: preview, full: false };
+    return { ...info, boot };
   } finally {
     bmp.close();
   }
 }
 
 // ------------------------------------------------------------------ 首帧缓存（boot.js 读取）
-async function writeBoot(preview) {
+async function writeBoot(boot) {
   try {
     if (!hasWallpaper()) {
       localStorage.removeItem(BOOT_KEY);
       return;
     }
-    let img = preview;
-    if (!img) {
+    if (!boot) {
       const prev = JSON.parse(localStorage.getItem(BOOT_KEY) || 'null');
-      if (prev?.ver === state.ver && prev.img) img = prev.img;
-      else if (state.stored) img = (await getFile(PREVIEW)) || '';
-      else img = state.url;
+      if (prev?.ver === state.ver && prev.img) boot = { img: prev.img, full: !!prev.full };
+      else if (state.stored) boot = { img: (await getFile(PREVIEW)) || '', full: false };
+      else boot = { img: state.url, full: true };
     }
-    const data = { ver: state.ver, img, ink: inkOf(), dim: state.dim, blur: state.blur, vars: inkVars(state) };
+    const data = { ver: state.ver, ...boot, ink: inkOf(), dim: state.dim, blur: state.blur, vars: inkVars(state) };
     localStorage.setItem(BOOT_KEY, JSON.stringify(data));
   } catch {
-    /* 存储已满或不可用：只是首帧会晚一点出现壁纸 */
+    // 写不下时宁可等待原图，也不要在下个标签页闪回上一个版本。
+    try { localStorage.removeItem(BOOT_KEY); } catch { /* 存储不可用 */ }
   }
 }
 
@@ -285,9 +287,7 @@ export async function setNone() {
 export async function setUpload(file) {
   if (!file?.type?.startsWith('image/')) throw new Error(t('请选择图片文件'));
   const info = await ingest(file);
-  const next = await save({ type: 'upload', url: '', stored: true, seed: info.seed, heroY: info.heroY, meta: null, ver: state.ver + 1 });
-  await writeBoot(info.preview);
-  return next;
+  return save({ type: 'upload', url: '', stored: true, seed: info.seed, heroY: info.heroY, meta: null, ver: state.ver + 1 }, info.boot);
 }
 
 /** 图片链接：能读到像素就存到本机并分析；网站不允许跨域读取时，仍可显示，但无法自动配色。 */
@@ -299,8 +299,7 @@ export async function setUrl(url) {
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const blob = await r.blob();
     const info = await ingest(blob);
-    const next = await save({ type: 'url', url: u.href, stored: true, seed: info.seed, heroY: info.heroY, meta: null, ver: state.ver + 1 });
-    await writeBoot(info.preview);
+    const next = await save({ type: 'url', url: u.href, stored: true, seed: info.seed, heroY: info.heroY, meta: null, ver: state.ver + 1 }, info.boot);
     return { state: next, analyzed: true };
   } catch (err) {
     // 先确认图片本身能显示
@@ -347,7 +346,7 @@ export async function setBing({ force = true } = {}) {
   const r = await xfetch(info.url, { signal: AbortSignal.timeout(20000) });
   if (!r.ok) throw new Error(`bing image ${r.status}`);
   const res = await ingest(await r.blob());
-  const next = await save({
+  return save({
     type: 'bing',
     url: '',
     stored: true,
@@ -355,9 +354,7 @@ export async function setBing({ force = true } = {}) {
     heroY: res.heroY,
     meta: { key: info.key, title: info.title, copyright: info.copyright, link: info.link, checked: Date.now() },
     ver: state.ver + 1,
-  });
-  await writeBoot(res.preview);
-  return next;
+  }, res.boot);
 }
 
 // ------------------------------------------------------------------ 备份与恢复（data.js）
@@ -375,9 +372,7 @@ export async function restoreWallpaper(saved, image) {
   await delFile(PREVIEW).catch(() => {});
   if (image && ['upload', 'url'].includes(base.type)) {
     const info = await ingest(image);
-    const next = await save({ ...base, stored: true, seed: info.seed, heroY: info.heroY, ver });
-    await writeBoot(info.preview);
-    return next;
+    return save({ ...base, stored: true, seed: info.seed, heroY: info.heroY, ver }, info.boot);
   }
   const look = { dim: base.dim, blur: base.blur, adapt: base.adapt };
   if (base.type === 'bing') return save({ ...WP_DEFAULTS, ...look, type: 'bing', meta: null, ver });
@@ -422,16 +417,21 @@ export async function previewSrc(w = state) {
 let currentSrc = '';
 let mountedVer = -1;
 
-/** el：#wallpaper 容器，内含 .wp-base（首帧预览）与 .wp-full（原图）。 */
-export async function mountWallpaper(el) {
+function releaseSrc(src) {
+  if (src.startsWith('blob:')) URL.revokeObjectURL(src);
+}
+
+/** 只更新同一层的图源。预览保留到原图解码成功，调暗、模糊、配色都不重载图片。 */
+export async function mountWallpaper() {
   const root = document.documentElement;
   const w = state;
+  const boot = window.__extWp;
+  delete window.__extWp;
+  if (boot && boot.ver !== w.ver) root.style.removeProperty('--wp-img');
   if (!hasWallpaper(w)) {
     delete root.dataset.wp;
-    for (const k of ['--hero-ink', '--hero-ink-2', '--hero-shadow', '--wp-img', '--wp-blur-n']) root.style.removeProperty(k);
-    el.querySelector('.wp-full').style.backgroundImage = '';
-    el.querySelector('.wp-full').classList.remove('ready');
-    if (currentSrc.startsWith('blob:')) URL.revokeObjectURL(currentSrc);
+    for (const k of ['--hero-ink', '--hero-ink-2', '--hero-shadow', '--wp-img', '--wp-dim', '--wp-blur', '--wp-blur-n']) root.style.removeProperty(k);
+    releaseSrc(currentSrc);
     currentSrc = '';
     mountedVer = -1;
     return;
@@ -443,24 +443,21 @@ export async function mountWallpaper(el) {
   for (const [k, v] of Object.entries(inkVars(w))) root.style.setProperty(k, v);
   if (mountedVer === w.ver) return;
   mountedVer = w.ver;
+  if (boot?.ver === w.ver && (boot.full || !w.stored)) return;
   const src = await wallpaperSrc(w);
-  if (mountedVer !== w.ver || !src) return;
-  const full = el.querySelector('.wp-full');
-  const img = new Image();
-  img.src = src;
+  if (mountedVer !== w.ver) return releaseSrc(src);
   try {
+    if (!src) return;
+    const img = new Image();
+    img.src = src;
     await img.decode();
+    if (mountedVer !== w.ver) return;
+    root.style.setProperty('--wp-img', `url("${src}")`);
+    releaseSrc(currentSrc);
+    currentSrc = src;
   } catch {
-    return;
+    /* 解码失败，保留首帧预览。 */
+  } finally {
+    if (currentSrc !== src) releaseSrc(src);
   }
-  if (mountedVer !== w.ver) return;
-  const old = currentSrc;
-  currentSrc = src;
-  full.classList.remove('ready');
-  full.style.backgroundImage = `url("${src}")`;
-  requestAnimationFrame(() => full.classList.add('ready'));
-  if (old.startsWith('blob:')) setTimeout(() => URL.revokeObjectURL(old), 1000);
-  // 首帧预览已完成使命；换图时也同步更新，避免旧预览透出
-  const base = await previewSrc(w);
-  if (base && mountedVer === w.ver) root.style.setProperty('--wp-img', `url("${base}")`);
 }

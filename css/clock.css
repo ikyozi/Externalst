@@ -1,0 +1,95 @@
+/* 起始页与设置缩略图共用的表盘。文字按基线对齐，拼块内的数字居中。 */
+.clock-face {
+  --face-weight: 300;
+  --face-ink: var(--hero-ink, var(--md-sys-color-on-surface));
+  --face-secondary: var(--hero-ink-2, var(--md-sys-color-on-surface-variant));
+  --face-accent: var(--md-sys-color-primary);
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  line-height: 1;
+  font-weight: var(--face-weight);
+  letter-spacing: -0.015em;
+  font-variant-numeric: tabular-nums;
+  color: var(--face-ink);
+  white-space: nowrap;
+}
+.clock-face :is(.hm, .hh, .mm, .ss, .sec) {
+  display: inline-flex;
+  align-items: baseline;
+}
+.clock-face .colon {
+  display: inline-block;
+  margin: 0 0.04em;
+  transform: translateY(-0.11em);
+}
+
+/* 秒和自己的冒号始终是一个整体；字距以自身字号计算，不沿用大字的像素值。 */
+.clock-face .sec {
+  font-size: 0.46em;
+  font-weight: max(400, var(--face-weight));
+  letter-spacing: -0.015em;
+  color: var(--face-secondary);
+}
+.clock-face .sec .colon { margin-inline: 0.09em; }
+
+/* 双色：小时用主题色和较重字重。壁纸与界面明暗未必相同，优先保证文字对比度。 */
+:root[data-wp] .clock-face[data-clock-theme="duotone"] {
+  --face-accent: color-mix(in srgb, var(--hero-ink) 68%, var(--md-sys-color-primary));
+}
+.clock-face[data-clock-theme="duotone"] .hh {
+  color: var(--face-accent);
+  font-weight: 700;
+  letter-spacing: -0.045em;
+}
+.clock-face[data-clock-theme="duotone"] .hm > .colon { color: var(--face-accent); }
+
+/* 胶囊：连同秒数放在一个全圆角容器里。 */
+.clock-face[data-clock-theme="capsule"] {
+  --face-weight: 500;
+  --face-ink: var(--md-sys-color-on-primary-container);
+  --face-secondary: color-mix(in srgb, var(--face-ink) 78%, transparent);
+  --face-shadow: none;
+  background: var(--md-sys-color-primary-container);
+  border-radius: var(--md-sys-shape-full);
+  padding: 0.12em 0.38em;
+}
+.clock-face[data-clock-theme="capsule"] .colon { color: var(--md-sys-color-primary); }
+
+/* 拼块：秒块与时、分等高；容器沿用大字号，只有内部数字缩小。 */
+.clock-face[data-clock-theme="tiles"] {
+  --face-weight: 600;
+  --tile-gap: 0.055em;
+}
+.clock-face[data-clock-theme="tiles"] .hm {
+  gap: var(--tile-gap);
+  text-shadow: none;
+}
+.clock-face[data-clock-theme="tiles"] .colon { display: none; }
+.clock-face[data-clock-theme="tiles"] :is(.hh, .mm, .ss) {
+  min-width: 1.55em;
+  padding: 0.12em 0.16em;
+  justify-content: center;
+}
+.clock-face[data-clock-theme="tiles"] .hh {
+  border-radius: 0.36em 0.1em 0.1em 0.36em;
+  color: var(--md-sys-color-on-primary-container);
+  background: var(--md-sys-color-primary-container);
+}
+.clock-face[data-clock-theme="tiles"] .mm {
+  border-radius: 0.1em 0.36em 0.36em 0.1em;
+  color: var(--md-sys-color-on-tertiary-container);
+  background: var(--md-sys-color-tertiary-container);
+}
+.clock-face[data-clock-theme="tiles"] .hm:has(+ .ss) .mm { border-radius: 0.1em; }
+.clock-face[data-clock-theme="tiles"] .ss {
+  align-self: stretch;
+  align-items: center;
+  margin-left: var(--tile-gap);
+  min-width: 0.96em;
+  border-radius: 0.1em 0.36em 0.36em 0.1em;
+  color: var(--md-sys-color-on-secondary-container);
+  background: var(--md-sys-color-secondary-container);
+  text-shadow: none;
+}
+.clock-face[data-clock-theme="tiles"] .sec { color: inherit; }

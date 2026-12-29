@@ -1,7 +1,8 @@
 // 设置卡片：欢迎页与设置页共用。每个 card* 函数返回 HTML；bindSettings 统一处理交互。
 import { icon, weatherArt } from './icons.js';
 import { esc, switchHtml, segHtml, snackbar, debounce, openMenu } from './ui.js';
-import { settings, updateSettings, getSecret, setSecret, ENGINE_IDS, resetSettings, PANEL_IDS } from './store.js';
+import { settings, updateSettings, getSecret, setSecret, ENGINE_IDS, resetSettings, PANEL_IDS, CLOCK_THEMES } from './store.js';
+import { clockPreview } from './clock.js';
 import { SEED_PRESETS, buildScheme } from './theme.js';
 import { ENGINES, pingEngine, pingStatus, pingEvents, pingLevel, levelText, latencyText, GOOD_MS, cleanEngineUrl, DEFAULT_ENGINES, nativeState, nativeStateText, conConnectEngines } from './engines.js';
 import { engineIconHtml, hydrateEngineIcons } from './favicon.js';
@@ -129,8 +130,16 @@ export function cardLanguage(s) {
 
 // ------------------------------------------------------------------ 时钟
 export function cardClock(s) {
+  const themes = Object.entries(CLOCK_THEMES).map(([id, label]) =>
+    `<button type="button" class="clock-choice state" data-value="${id}" aria-pressed="${s.clockTheme === id}">
+      <span class="clock-face" data-clock-theme="${id}" aria-hidden="true">${clockPreview(s.showSeconds)}</span>
+      <span class="clock-label">${icon('check', 'xs')}${t(label)}</span>
+    </button>`,
+  ).join('');
   return `<section class="card">
     <h3 class="card-title">${t('时钟')}</h3>
+    ${row({ icon: 'palette', title: '时钟主题' })}
+    <div class="clock-themes" data-seg="clockTheme" role="group" aria-label="${t('时钟主题')}">${themes}</div>
     ${switchRow('clock24h', s, { icon: 'schedule', title: '24 小时制', titleText: '24 小时制' })}
     ${switchRow('showSeconds', s, { icon: 'restore', title: '显示秒', sub: '搜索状态下与时、分等大', titleText: '显示秒' })}
     ${switchRow('showLunar', { showLunar: s.showLunar ?? !isEn() }, { icon: 'calendar', title: '显示农历', sub: '在日期旁显示农历日期、传统节日与节气', titleText: '显示农历' })}
@@ -844,6 +853,9 @@ export function bindSettings(root, { rerender, onWelcome } = {}) {
     if (el.matches('input[role="switch"][data-key]')) {
       const key = el.dataset.key;
       await save({ [key]: el.checked });
+      if (key === 'showSeconds') {
+        for (const face of root.querySelectorAll('.clock-choice .clock-face')) face.innerHTML = clockPreview(el.checked);
+      }
       const panel = el.closest('.card')?.querySelector('.sub-panel');
       if (panel && !el.closest('.sub-panel')) {
         const guide = !!root.closest('.wl');
@@ -947,9 +959,9 @@ export function bindSettings(root, { rerender, onWelcome } = {}) {
 
   // ---------------------------------------------------------------- 按钮
   root.addEventListener('click', async (e) => {
-    const segBtn = e.target.closest('.seg[data-seg] button');
+    const segBtn = e.target.closest('[data-seg] > button');
     if (segBtn) {
-      const seg = segBtn.closest('.seg');
+      const seg = segBtn.closest('[data-seg]');
       const name = seg.dataset.seg;
       const value = parseValue(segBtn.dataset.value);
       if (name === 'wpType') {

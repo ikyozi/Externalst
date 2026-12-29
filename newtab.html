@@ -9,19 +9,19 @@
     <link rel="icon" type="image/png" sizes="16x16" href="icons/icon16.png" />
     <script src="js/boot.js"></script>
     <link rel="stylesheet" href="css/md.css" />
+    <link rel="stylesheet" href="css/clock.css" />
     <link rel="stylesheet" href="css/settings.css" />
     <link rel="stylesheet" href="css/newtab.css" />
   </head>
   <body>
     <div id="wallpaper" class="wallpaper" aria-hidden="true">
       <div class="wp-base"></div>
-      <div class="wp-full"></div>
       <div class="wp-dim"></div>
     </div>
 
     <main id="stage" class="stage" data-state="idle">
       <section id="hero" class="hero" aria-label="时间与日期" data-i18n-attrs="aria-label">
-        <time id="clock" class="clock" role="button" tabindex="0" title="打开设置" data-i18n-attrs="title"></time>
+        <time id="clock" class="clock clock-face" role="button" tabindex="0" title="打开设置" data-i18n-attrs="title"></time>
         <div id="dateline" class="dateline">
           <span id="date"></span>
           <span id="lunar" class="lunar" hidden></span>

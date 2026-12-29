@@ -64,6 +64,8 @@
   try {
     var wp = JSON.parse(localStorage.getItem('ext:wp') || 'null');
     if (!wp || !wp.img) return;
+    // 新标签页只需要核对版本；不要把整段图片数据再保留一份。
+    window.__extWp = { ver: wp.ver, full: !!wp.full };
     root.setAttribute('data-wp', wp.ink === 'dark' ? 'dark' : 'light');
     root.style.setProperty('--wp-img', 'url("' + wp.img + '")');
     root.style.setProperty('--wp-dim', String((wp.dim || 0) / 100));

@@ -1,6 +1,6 @@
 // 设置页（卡片式）。项目名称只出现在“关于”里。
 import { icon } from './icons.js';
-import { $, initRipple } from './ui.js';
+import { $, initRipple, initContextMenu, isMenuOpen } from './ui.js';
 import { loadSettings, settings, onSettingsChanged } from './store.js';
 import { applyTheme, watchSystemTheme } from './theme.js';
 import {
@@ -142,6 +142,17 @@ backBtn.addEventListener('click', async (e) => {
   }
   location.href = 'newtab.html';
 });
+
+// 与返回按钮走同一条路径；菜单和对话框自己处理第一下 Esc。
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.repeat || isMenuOpen() || $('dialog[open]')) return;
+  e.preventDefault();
+  backBtn.click();
+});
+initContextMenu(() => [
+  { label: '返回起始页', icon: 'back', trail: '<kbd>Esc</kbd>', onSelect: () => backBtn.click() },
+  { label: '刷新', icon: 'refresh', onSelect: () => location.reload() },
+]);
 
 // 正在输入时不整页重绘，免得打断输入
 const typing = () => document.activeElement?.matches?.('input[type="text"], input[type="url"], input[type="password"], textarea');

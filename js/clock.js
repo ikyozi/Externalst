@@ -78,6 +78,13 @@ function roll(slot, next, animate) {
 }
 
 const digits = (s) => [...s].map((d) => `<span class="dg"><span class="cur">${d}</span></span>`).join('');
+function clockDigits(hh, mm, ss) {
+  const hm = `<span class="hm"><span class="hh">${digits(hh)}</span><span class="colon">:</span><span class="mm">${digits(mm)}</span></span>`;
+  return ss ? `${hm}<span class="ss"><span class="sec"><span class="colon">:</span>${digits(ss)}</span></span>` : hm;
+}
+
+// 设置里的缩略图沿用真实时钟的排版，不启动计时器。
+export const clockPreview = (showSeconds) => clockDigits('08', '15', showSeconds ? '42' : '');
 
 export function createClock({ timeEl, dateEl, lunarEl, getOpts, onTick }) {
   let timer = 0;
@@ -86,20 +93,17 @@ export function createClock({ timeEl, dateEl, lunarEl, getOpts, onTick }) {
   let shape = '';
   let slots = [];
 
-  function build(hh, mm, ss, ampm, showSeconds) {
+  function build(hh, mm, ss, ampm) {
     // 中文“上午 9:41”，英文“9:41 AM”
     const ap = ampm ? `<span class="ampm${isEn() ? ' after' : ''}">${ampm}</span>` : '';
-    timeEl.innerHTML =
-      (isEn() ? '' : ap) +
-      `<span class="hm">${digits(hh)}<span class="colon">:</span>${digits(mm)}</span>` +
-      (showSeconds ? `<span class="sec"><span class="colon">:</span>${digits(ss)}</span>` : '') +
-      (isEn() ? ap : '');
+    timeEl.innerHTML = (isEn() ? '' : ap) + clockDigits(hh, mm, ss) + (isEn() ? ap : '');
     slots = [...timeEl.querySelectorAll('.dg')];
   }
 
   function render(animate) {
     const now = new Date();
-    const { clock24h, showSeconds, showLunar } = getOpts();
+    const { clockTheme, clock24h, showSeconds, showLunar } = getOpts();
+    if (timeEl.dataset.clockTheme !== clockTheme) timeEl.dataset.clockTheme = clockTheme;
     let h = now.getHours();
     let ampm = '';
     if (!clock24h) {
@@ -112,7 +116,7 @@ export function createClock({ timeEl, dateEl, lunarEl, getOpts, onTick }) {
     const nextShape = `${hh.length}|${ampm ? 1 : 0}|${showSeconds ? 1 : 0}|${lang()}`;
     if (nextShape !== shape) {
       shape = nextShape;
-      build(hh, mm, ss, ampm, showSeconds);
+      build(hh, mm, ss, ampm);
     } else {
       const ap = timeEl.querySelector('.ampm');
       if (ap && ap.textContent !== ampm) ap.textContent = ampm;

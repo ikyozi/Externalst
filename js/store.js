@@ -12,6 +12,8 @@ export const ENGINE_IDS = BUILTIN_IDS;
  */
 export const NEWS = 1;
 
+export const CLOCK_THEMES = Object.freeze({ classic: '经典', duotone: '双色', capsule: '胶囊', tiles: '拼块' });
+
 export const DEFAULTS = Object.freeze({
   onboarded: false,
   newsSeen: 0, // 看过的「新功能」提示编号，见 NEWS
@@ -23,6 +25,7 @@ export const DEFAULTS = Object.freeze({
   language: 'auto', // auto（跟随浏览器）| zh-CN | en
 
   // 时钟
+  clockTheme: 'classic',
   clock24h: true,
   showSeconds: false,
   showLunar: null, // 显示农历；null 表示跟随界面语言（中文时显示）
@@ -105,6 +108,7 @@ function normalize(raw) {
   if (!['open-meteo', 'qweather'].includes(s.weatherProvider)) s.weatherProvider = 'open-meteo';
   if (!['both', 'todo', 'note'].includes(s.notesShow)) s.notesShow = 'both';
   if (!['auto', 'zh-CN', 'en'].includes(s.language)) s.language = 'auto';
+  if (typeof s.clockTheme !== 'string' || !Object.hasOwn(CLOCK_THEMES, s.clockTheme)) s.clockTheme = DEFAULTS.clockTheme;
   if (typeof s.showLunar !== 'boolean') s.showLunar = null;
   if (typeof s.translateEnabled !== 'boolean') s.translateEnabled = null;
   if (s.currencyTarget !== 'auto' && !/^[A-Z]{3}$/.test(String(s.currencyTarget))) s.currencyTarget = 'auto';

@@ -46,6 +46,45 @@
   flex: none;
 }
 
+/* 时钟主题：窄卡片里分成两行，预览和标签都能看全。 */
+.clock-themes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 0 24px 12px;
+}
+.clock-choice {
+  container-type: inline-size;
+  display: grid;
+  grid-template-rows: 56px 20px;
+  place-items: center;
+  gap: 4px;
+  padding: 10px 4px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-lg);
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface-variant);
+  transition: border-color 200ms, background-color 200ms;
+}
+/* 以按钮的内容宽度为准，为最宽的三块式表盘留出边距。 */
+.clock-choice .clock-face { font-size: min(22cqi, 34px); }
+.clock-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 500;
+}
+.clock-choice[aria-pressed="false"] .ic { display: none; }
+.clock-choice[aria-pressed="true"] {
+  color: var(--md-sys-color-primary);
+  border-color: currentColor;
+  box-shadow: inset 0 0 0 1px currentColor;
+  background: var(--md-sys-color-surface-container);
+}
+@container (max-width: 540px) {
+  .clock-themes { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-inline: 16px; }
+}
+
 /* 主题色色板 */
 .swatches {
   display: flex;

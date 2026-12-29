@@ -116,30 +116,41 @@ export function closeMenu() {
 /**
  * items: [{ label, icon, trail, checked, onSelect } | '-']
  */
-/** under：菜单放在这个元素的下方（默认放在 anchor 下方），右侧与 anchor 对齐。 */
-export function openMenu(anchor, items, { placement = 'below', under = null, className = '' } = {}) {
+/** under：放在这个元素下方；point：右键菜单从指针位置展开，空间不足时翻转。 */
+export function openMenu(anchor, items, { placement = 'below', under = null, className = '', point = null } = {}) {
   closeMenu();
   const m = document.createElement('div');
   m.className = `menu${className ? ` ${className}` : ''}`;
+  m.classList.toggle('context-menu', !!point);
   m.setAttribute('role', 'menu');
   m.innerHTML = items
     .map((it, i) =>
       it === '-'
         ? '<div class="menu-sep" role="separator"></div>'
-        : `<button type="button" class="menu-item state" role="menuitem" data-i="${i}"${
+        : `<button type="button" class="menu-item state" role="${it.checked == null ? 'menuitem' : 'menuitemcheckbox'}" data-i="${i}"${
             it.checked != null ? ` aria-checked="${it.checked}"` : ''
           }>${it.lead || (it.icon ? icon(it.icon) : '')}<span class="grow">${esc(t(it.label))}</span>${it.trail || ''}</button>`,
     )
     .join('');
   layerHost(anchor).append(m);
   const a = anchor.getBoundingClientRect();
-  const mr = m.getBoundingClientRect();
+  // 进场动画会缩放 getBoundingClientRect()，定位要用最终尺寸。
+  const width = m.offsetWidth;
+  const height = m.offsetHeight;
   const below = under ? under.getBoundingClientRect().bottom : a.bottom;
-  let top = placement === 'above' ? a.top - mr.height - 8 : below + 8;
-  if (top + mr.height > innerHeight - 8) top = Math.max(8, a.top - mr.height - 8);
-  const left = Math.min(Math.max(8, a.right - mr.width), innerWidth - mr.width - 8);
-  m.style.top = `${top}px`;
-  m.style.left = `${left}px`;
+  let top = below + 8;
+  let left = a.right - width;
+  if (point) {
+    const x = point.clientX || point.clientY ? point.clientX : a.left;
+    const y = point.clientX || point.clientY ? point.clientY : a.bottom;
+    const flipX = x + width > innerWidth - 8;
+    const flipY = y + height > innerHeight - 8;
+    left = flipX ? x - width : x;
+    top = flipY ? y - height : y;
+    m.style.transformOrigin = `${flipX ? 'right' : 'left'} ${flipY ? 'bottom' : 'top'}`;
+  } else if (placement === 'above' || top + height > innerHeight - 8) top = a.top - height - 8;
+  m.style.top = `${Math.max(8, Math.min(top, innerHeight - height - 8))}px`;
+  m.style.left = `${Math.max(8, Math.min(left, innerWidth - width - 8))}px`;
   m.addEventListener('click', (e) => {
     const b = e.target.closest('.menu-item');
     if (!b) return;
@@ -148,22 +159,35 @@ export function openMenu(anchor, items, { placement = 'below', under = null, cla
     it.onSelect?.();
   });
   const onDown = (e) => {
-    if (!m.contains(e.target) && !anchor.contains(e.target)) closeMenu();
+    if (!m.contains(e.target) && (point || !anchor.contains(e.target))) closeMenu();
   };
   const onKey = (e) => {
+    if (e.isComposing) return;
     if (e.key === 'Escape') {
+      e.preventDefault();
       e.stopPropagation();
       closeMenu();
-      anchor.focus?.();
+      anchor.focus?.({ preventScroll: true });
+    } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+      e.preventDefault();
+      const buttons = $$('.menu-item', m);
+      const i = buttons.indexOf(document.activeElement);
+      const next = e.key === 'Home' ? 0 : e.key === 'End' ? -1 : e.key === 'ArrowUp' ? Math.max(i, 0) - 1 : (i + 1) % buttons.length;
+      buttons.at(next)?.focus();
     }
   };
-  setTimeout(() => document.addEventListener('pointerdown', onDown, true));
-  document.addEventListener('keydown', onKey, true);
-  window.addEventListener('resize', closeMenu, { once: true });
-  menuCleanup = () => {
-    document.removeEventListener('pointerdown', onDown, true);
-    document.removeEventListener('keydown', onKey, true);
-  };
+  const controller = new AbortController();
+  const opts = { capture: true, signal: controller.signal };
+  document.addEventListener('pointerdown', onDown, opts);
+  document.addEventListener('keydown', onKey, opts);
+  window.addEventListener('resize', closeMenu, opts);
+  if (point) {
+    const outside = (e) => { if (!m.contains(e.target)) closeMenu(); };
+    document.addEventListener('scroll', outside, opts);
+    document.addEventListener('focusin', outside, opts);
+    window.addEventListener('blur', closeMenu, { signal: controller.signal });
+  }
+  menuCleanup = () => controller.abort();
   openMenuEl = m;
   // 键盘打开时焦点放在第一项（显示焦点框）；鼠标打开时放在菜单本身，不显示焦点框，按 Tab 仍可进入各项。
   // 直接聚焦第一项的话，焦点从搜索框（输入框总是显示焦点框）移过来，浏览器会沿用焦点框
@@ -178,6 +202,29 @@ export function openMenu(anchor, items, { placement = 'below', under = null, cla
 
 export function isMenuOpen() {
   return !!openMenuEl;
+}
+
+/** 保留编辑区的系统命令（输入法、拼写、粘贴）和 Shift + 右键；各面板可先处理自己的菜单。 */
+export function initContextMenu(getItems) {
+  document.addEventListener('contextmenu', (e) => {
+    const el = e.target;
+    if (e.defaultPrevented || e.shiftKey || el.isContentEditable || el.closest('input, textarea, select, dialog')) return;
+    e.preventDefault();
+    if (el.closest('.menu')) return;
+    const items = [];
+    const selected = window.getSelection()?.toString();
+    if (selected) items.push({ label: '复制', icon: 'copy', onSelect: () => copyText(selected) });
+    const link = el.closest('a[href]');
+    if (link) {
+      items.push(
+        { label: '在新标签页打开', icon: 'open', onSelect: () => window.open(link.href, '_blank', 'noopener,noreferrer') },
+        { label: '复制链接地址', icon: 'link', onSelect: () => copyText(link.href) },
+      );
+    }
+    if (items.length) items.push('-');
+    const anchor = el.closest('a, button, [tabindex]') || el;
+    openMenu(anchor, [...items, ...getItems(el)], { point: e });
+  });
 }
 
 export function sleep(ms) {

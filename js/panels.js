@@ -2,7 +2,7 @@
 // 三个面板是否显示、先后顺序都由设置决定；天气与待办相邻时在宽屏上并排。
 import { icon, weatherArt, weatherIcon } from './icons.js';
 import { t, lang, isEn } from './i18n.js';
-import { esc, snackbar, openMenu, debounce } from './ui.js';
+import { esc, snackbar, openMenu, isMenuOpen, copyText, debounce } from './ui.js';
 import { realFavicon } from './favicon.js';
 import { updateSettings } from './store.js';
 import { hideSite, unhideSite, isHiddenSite, siteKey, siteName } from './history.js';
@@ -293,6 +293,8 @@ export function createPanels(root, ctx) {
     const list = access ? await browserTopSites() : [];
     if (gen !== sitesGen) return; // 期间又开始了一次读取，以后面那次为准
     Object.assign(sites, { access, list });
+    // topSites 是异步读取的；搜索框可能已经有输入，通知它重新尝试一次补全。
+    ctx.onSitesReady?.();
   }
   /** 重新读取权限和列表；面板正显示着就重新排版。 */
   async function refreshSites() {
@@ -381,7 +383,7 @@ export function createPanels(root, ctx) {
         .map(
           (site, i) => `<a class="tile state" href="${esc(site.url)}" data-i="${i}" title="${esc(site.title)}\n${esc(site.key)}">
           ${avatarHtml(site.url, site.title, site.icon)}<span class="tile-label">${esc(site.title)}</span>
-          <span class="tile-more icon-btn sm state" role="button" tabindex="-1" data-act="tile-menu" data-i="${i}" aria-label="${esc(t('编辑 {name}', { name: site.title }))}">${icon('more')}</span>
+          <span class="tile-more icon-btn sm state" role="button" tabindex="-1" data-act="tile-menu" aria-label="${esc(t('编辑 {name}', { name: site.title }))}">${icon('more')}</span>
         </a>`,
         )
         .join('')}${add}</div>`;
@@ -393,16 +395,19 @@ export function createPanels(root, ctx) {
     await updateSettings({ quickSites: list.slice(0, 24) });
   }
 
-  els.sites.addEventListener('click', async (e) => {
-    const act = e.target.closest('[data-act]')?.dataset.act;
-    const tiles = els.sites._tiles || [];
-    if (act === 'tile-menu') {
-      e.preventDefault();
-      e.stopPropagation();
-      const site = tiles[Number(e.target.closest('[data-i]').dataset.i)];
-      const anchor = e.target.closest('[data-act]');
-      const pinned = [...(S().quickSites || [])];
-      openMenu(anchor, [
+  function tileMenu(anchor, point = null) {
+    const tile = anchor.closest('a.tile');
+    const site = els.sites._tiles[Number(tile.dataset.i)];
+    const pinned = [...(S().quickSites || [])];
+    const links = point ? [
+      { label: '在新标签页打开', icon: 'open', onSelect: () => ctx.navigate(site.url, { middle: true }, site.title) },
+      { label: '复制链接地址', icon: 'link', onSelect: () => copyText(site.url) },
+      '-',
+    ] : [];
+    openMenu(
+      anchor,
+      [
+        ...links,
         site.pinned
           ? { label: t('取消固定'), icon: 'pin', onSelect: () => savePinned(pinned.filter((x) => siteKey(x.url) !== site.key)) }
           : { label: t('固定到这里'), icon: 'pin', onSelect: () => savePinned([...pinned, { url: site.url, title: site.title }]) },
@@ -431,7 +436,18 @@ export function createPanels(root, ctx) {
             });
           },
         },
-      ]);
+      ],
+      { point },
+    );
+  }
+
+  els.sites.addEventListener('click', async (e) => {
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    const tiles = els.sites._tiles || [];
+    if (act === 'tile-menu') {
+      e.preventDefault();
+      e.stopPropagation();
+      tileMenu(e.target.closest('[data-act]'));
       return;
     }
     if (act === 'site-add') {
@@ -484,9 +500,9 @@ export function createPanels(root, ctx) {
   });
   els.sites.addEventListener('contextmenu', (e) => {
     const tile = e.target.closest('a.tile');
-    if (!tile) return;
+    if (!tile || e.shiftKey || e.defaultPrevented) return;
     e.preventDefault();
-    tile.querySelector('[data-act="tile-menu"]')?.click();
+    tileMenu(tile, e);
   });
 
   // ---------------------------------------------------------------- 天气
@@ -790,7 +806,7 @@ export function createPanels(root, ctx) {
   document.addEventListener(
     'keydown',
     (e) => {
-      if (!noteSelect || e.key !== 'Escape' || e.isComposing || document.querySelector('dialog[open]')) return;
+      if (!noteSelect || e.key !== 'Escape' || e.isComposing || isMenuOpen() || document.querySelector('dialog[open]')) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       exitSelect();
@@ -1047,6 +1063,9 @@ export function createPanels(root, ctx) {
     },
     /** 页面打开时、权限或「根据浏览记录推荐」变了时，重新读取浏览器的最常访问列表。 */
     refreshSites,
+    get sitesAccess() {
+      return sites.access; // null：首次读取尚未完成；false：设置页的补全开关显示为关闭
+    },
     /**
      * 搜索框补全网址用的网站：浏览器的最常访问列表（常去的在前）在前，再加上固定的网站。
      * 和常用网站的图标是同一份，但不限 8 个；不再推荐的不算。
@@ -1058,9 +1077,8 @@ export function createPanels(root, ctx) {
         const key = siteKey(x.url);
         if (!key || seen.has(key) || (!pinned && isHiddenSite(key))) return;
         seen.add(key);
-        out.push({ url: x.url, title: x.title || '', icon });
+        out.push({ url: x.url, title: x.title || '', icon, host: key });
       };
-      // 要先允许读取浏览器的最常访问列表；没有权限时不补全
       if (S().siteComplete === false || !sites.access) return out;
       for (const x of sites.list) add(x, x.icon, false);
       for (const x of S().quickSites || []) add(x, '', true); // 固定的网站是你自己选的，不再推荐过也照样补全

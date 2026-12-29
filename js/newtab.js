@@ -1,7 +1,7 @@
 // 起始页主逻辑
 import { icon } from './icons.js';
-import { $, esc, debounce, snackbar, initRipple, openMenu, isMenuOpen, copyText, sleep } from './ui.js';
-import { loadSettings, onSettingsChanged, getSecret, updateSettings, NEWS } from './store.js';
+import { $, esc, debounce, snackbar, initRipple, initContextMenu, openMenu, isMenuOpen, copyText, sleep } from './ui.js';
+import { loadSettings, onSettingsChanged, getSecret, updateSettings, CLOCK_THEMES, NEWS } from './store.js';
 import { applyTheme, watchSystemTheme } from './theme.js';
 import {
   ENGINES,
@@ -40,7 +40,7 @@ import { setLang, translateDom, isEn, t, uiMessage } from './i18n.js';
 import { nextQuote, loadCustomQuotes } from './widgets.js';
 import { getWeather, formatTemp } from './weather.js';
 import { loadWallpaper, onWallpaperChanged, mountWallpaper, refreshWallpaper, themeSeed } from './wallpaper.js';
-import { loadHistory, onHistoryChanged, recordQuery, removeQuery, searchQueries, wasSearched, siteKey, siteName } from './history.js';
+import { loadHistory, onHistoryChanged, recordQuery, removeQuery, searchQueries, wasSearched, siteKey, siteName, isHiddenSite } from './history.js';
 import { loadNotes, onNotesChanged } from './notes.js';
 import { createPanels } from './panels.js';
 
@@ -60,7 +60,6 @@ const list = $('#suggest');
 const progress = $('#progress');
 const panelsEl = $('#panels');
 const tip = $('#pingTip');
-const wallpaperEl = $('#wallpaper');
 const welcomeDialog = $('#welcome');
 
 clearBtn.innerHTML = icon('close');
@@ -75,7 +74,7 @@ translateDom();
 const theme = () => ({ ...S, seedColor: themeSeed(S) });
 applyTheme(theme());
 watchSystemTheme(theme);
-mountWallpaper(wallpaperEl);
+mountWallpaper();
 initRipple();
 
 const enabledOrder = () => S.engineOrder.filter((id) => S.engineEnabled[id] !== false);
@@ -389,15 +388,30 @@ let indexReady = null;
 
 function ensureIndex() {
   if (!S.bookmarksEnabled) return Promise.resolve(null);
-  indexPromise ??= getBookmarkTree()
-    .then((tree) => (indexReady = buildIndex(tree, S.customSynonyms)))
-    .catch(() => null);
+  if (indexPromise) return indexPromise;
+  const request = getBookmarkTree().then((tree) => buildIndex(tree, S.customSynonyms)).catch(() => null);
+  indexPromise = request;
+  request.then((idx) => {
+    if (request !== indexPromise) return; // 读取期间书签或设置已变
+    indexReady = idx;
+    retryCompletion();
+  });
   return indexPromise;
 }
-onBookmarksChanged(() => {
+function refreshBookmarkIndex() {
   indexPromise = null;
   indexReady = null;
-});
+  if (model.site?.fromBookmark) {
+    dropCompletion();
+    onInput();
+  } else if (active && query()) {
+    updateBookmarks(query());
+    if (!S.bookmarksEnabled) render();
+  }
+  if (S.bookmarksEnabled) ensureIndex();
+  else if (panels.sitesAccess !== null) pendingCompletion = null;
+}
+onBookmarksChanged(refreshBookmarkIndex);
 
 // ================================================================== 面板
 // 面板区域可以滚动。被滚动区域截断的卡片也保持圆角：按可见部分给卡片加圆角裁切。
@@ -459,6 +473,7 @@ const panels = createPanels(panelsEl, {
   refreshWeather: (force) => renderWeather(force),
   focusSearch: () => input.focus(),
   onLayout: () => {},
+  onSitesReady: retryCompletion,
 });
 
 // 点面板里的按钮、图标时，焦点留在搜索框；只有输入框、便签能拿到焦点
@@ -474,50 +489,67 @@ const model = { site: null, translation: null, calc: null, fx: null, history: []
 // ================================================================== 行内补全（像浏览器的地址栏）
 // 输入网址开头的几个字母（如「b」），按常去的程度找第一个匹配的网站（「bilibili.com」），把剩下的部分补进搜索框并选中；
 // 回车直接打开这个网站。继续输入会接着补全；退格、Delete、Esc 撤销补全；方向键、End 或点一下文字就接受补全。
-// 网站来自常用网站：浏览器的最常访问列表（要先允许）和你固定的网站，不再推荐的不算。
+// 要先允许读取最常访问列表。常用网站和固定网站都没匹配时，再从已启用的书签索引里找。
 let completion = null; // { typed: 输入的部分, text: 补全后的整段, site }
+let pendingCompletion = null; // 只记住仍在等候选的打字输入，删除、粘贴、移开光标等操作会取消
 /** 输入的内容：有补全时只算用户自己打的那部分。 */
 const query = () => (completion ? completion.typed : input.value).trim();
 const HOST_LIKE = /^[a-z0-9][a-z0-9.-]*$/i;
-const hostsOf = (url) => {
-  try {
-    const h = new URL(url).hostname.toLowerCase();
-    const k = h.replace(/^www\./, '');
-    return k === h ? [k] : [k, h];
-  } catch {
-    return [];
+// 只用于显示简写，不用它构造跳转地址。常见的两段后缀（如 co.uk、com.cn）不能单独补出来。
+const COUNTRY_SUFFIX = /\.(?:ac|co|com|edu|gov|net|org)\.[a-z]{2}$/;
+function matchHost(sites, prefix, bookmarks = false) {
+  let shortened = null;
+  const www = prefix.startsWith('www.');
+  for (const site of sites) {
+    const { host } = site; // 常用网站和书签索引都已去掉 www.
+    if (bookmarks && (!/^https?:/i.test(site.url) || isHiddenSite(host))) continue;
+    if (host.startsWith(prefix)) return { site, host };
+    // 只有明确打出 www. 才匹配这个前缀，避免 w 被第一个 www 网站抢走。
+    if (www && host.startsWith(prefix.slice(4)) && new URL(site.url).hostname.startsWith('www.')) return { site, host: `www.${host}` };
+    if (www || shortened || !host.includes(`.${prefix}`) || /\.\d+$/.test(host)) continue;
+    const root = host.split('.').slice(COUNTRY_SUFFIX.test(host) ? -3 : -2).join('.');
+    // 直接匹配优先。用户自己打完整的 deepseek.com 时，不要转到 chat.deepseek.com。
+    if (root.startsWith(prefix) && root !== prefix) shortened = { site, host: root };
   }
-};
-/** 第一个以输入开头的网站（常去的排在前面）：{ site, host } */
-function matchSite(typed) {
-  if (S.siteComplete === false || !HOST_LIKE.test(typed)) return null;
-  const low = typed.toLowerCase();
-  for (const site of panels.completionSites()) {
-    for (const host of hostsOf(site.url)) if (host.startsWith(low)) return { site, host };
-  }
-  return null;
+  return shortened;
 }
 // 中文输入法：组字时不能改搜索框里的字（会打断输入法），先在建议里列出会补全的网站；字母上屏之后（如按回车）再补进去
 let composing = false;
-/** 光标在末尾时，把输入补成第一个匹配的网站。 */
-function completeAtEnd() {
-  completion = null;
-  if (S.siteComplete === false || composing) return false;
-  const v = input.value;
-  if (input.selectionStart !== v.length || input.selectionEnd !== v.length) return false;
-  const m = matchSite(v);
-  if (!m || m.host.length <= v.length) return false;
-  const text = v + m.host.slice(v.length); // 已经打的部分保留原样（大小写不变）
-  completion = { typed: v, text, site: m.site };
+/** 只在末尾打字时补进搜索框。组字时仅列出建议，删除、粘贴时只认完整主机名。 */
+function completeSite(q, inline) {
+  pendingCompletion = null;
+  if (S.siteComplete === false || panels.sitesAccess === false || !HOST_LIKE.test(q)) return null;
+  const canFill = inline && !composing && input.value === q && input.selectionStart === q.length && input.selectionEnd === q.length;
+  const prefix = q.toLowerCase();
+  let m = matchHost(panels.completionSites(), prefix);
+  if (!m && panels.sitesAccess && S.bookmarksEnabled && indexReady) {
+    m = matchHost(indexReady.items, prefix, true);
+    if (m) m.site = { url: m.site.url, title: m.site.title, fromBookmark: true };
+  }
+  if (!m) {
+    if (canFill && (panels.sitesAccess === null || (S.bookmarksEnabled && !indexReady))) pendingCompletion = q;
+    return null;
+  }
+  if (composing || m.host === prefix) return m.site;
+  if (!canFill) return null;
+  const text = q + m.host.slice(q.length); // 保留已输入的大小写
+  completion = { typed: q, text, site: m.site };
   input.value = text;
-  input.setSelectionRange(v.length, text.length);
-  return true;
+  input.setSelectionRange(q.length, text.length);
+  return m.site;
 }
-/** 打字时补全；删除、粘贴、输入法组字时不补。 */
-function applyCompletion(e) {
-  completion = null;
-  if (e.isComposing || e.inputType !== 'insertText') return;
-  completeAtEnd();
+function retryCompletion() {
+  if (S.siteComplete === false || panels.sitesAccess === false) {
+    pendingCompletion = null;
+    if (dropCompletion() || model.site) onInput();
+    return;
+  }
+  if (!pendingCompletion || pendingCompletion !== input.value || document.activeElement !== input || composing || completion || sel >= 0) return;
+  const site = completeSite(pendingCompletion, true);
+  if (!site) return;
+  model.site = site;
+  cancelTranslation();
+  render(); // 输入的搜索词没变，不重新请求联想或检索书签
 }
 /** 撤销补全，回到自己打的内容。 */
 function dropCompletion() {
@@ -531,24 +563,28 @@ let sel = -1;
 let translateCtrl = null;
 let suggestCtrl = null;
 
-function onInput() {
+function cancelTranslation() {
+  runTranslate.cancel();
+  translateCtrl?.abort();
+  model.translation = null;
+}
+
+function onInput(inline = false) {
+  pendingCompletion = null;
   const q = query();
   clearBtn.hidden = !input.value;
   stage.classList.toggle('typing', !!q);
   if (!active) setActive(true);
   sel = -1;
   if (!q) {
-    runTranslate.cancel();
+    cancelTranslation();
     runSuggest.cancel();
-    translateCtrl?.abort();
     suggestCtrl?.abort();
-    Object.assign(model, { site: null, translation: null, calc: null, fx: null, history: [], bookmarks: [], queries: [] });
+    Object.assign(model, { site: null, calc: null, fx: null, history: [], bookmarks: [], queries: [] });
     hideSuggest();
     return;
   }
-  // 补全的网站；没有补全时，输入正好是某个网站的网址也算；输入法还在组字时，先列出上屏后会补全的网站
-  const m = completion ? null : matchSite(q);
-  model.site = completion ? completion.site : m && (composing || m.host === q.toLowerCase()) ? m.site : null;
+  model.site = completion?.site || completeSite(q, inline);
   model.history = S.recordHistory ? searchQueries(q, 2) : [];
   updateBookmarks(q);
   updateCalc(q);
@@ -558,11 +594,7 @@ function onInput() {
     const prev = model.translation;
     model.translation = { ...(prev || { text: '' }), q, state: 'loading' };
     runTranslate(q);
-  } else {
-    runTranslate.cancel();
-    translateCtrl?.abort();
-    model.translation = null;
-  }
+  } else cancelTranslation();
 
   if (S.suggestEnabled) runSuggest(q);
   else model.queries = [];
@@ -615,7 +647,7 @@ async function updateBookmarks(q) {
     return;
   }
   const idx = await ensureIndex();
-  if (query() !== q) return;
+  if (query() !== q || idx !== indexReady) return;
   model.bookmarks = idx ? searchBookmarks(idx, q, 4) : [];
   render();
 }
@@ -638,7 +670,7 @@ const runTranslate = debounce(async (q) => {
       googleReachable,
       signal: ctrl.signal,
     });
-    if (query() !== q) return;
+    if (ctrl.signal.aborted || query() !== q || model.site) return;
     model.translation = norm(res.text) === norm(q) ? null : { q, state: 'done', ...res };
   } catch {
     if (ctrl.signal.aborted || query() !== q) return;
@@ -991,22 +1023,24 @@ input.addEventListener('focus', () => {
 });
 // 光标已经在搜索框里时，点一下不会再触发 focus：在这里进入搜索状态
 input.addEventListener('pointerdown', () => {
+  pendingCompletion = null;
   if (!active) setActive(true);
 });
 input.addEventListener('input', (e) => {
-  applyCompletion(e);
-  onInput();
+  completion = null;
+  onInput(!e.isComposing && e.inputType === 'insertText');
 });
 input.addEventListener('compositionstart', () => {
+  pendingCompletion = null;
   composing = true;
 });
 input.addEventListener('compositionend', () => {
   composing = false;
   // 上屏之后再补全（放到下一轮：有的浏览器在 compositionend 之后还会再发一次 input）
+  const committed = input.value;
   setTimeout(() => {
-    if (document.activeElement !== input || composing) return;
-    completeAtEnd();
-    onInput();
+    if (document.activeElement !== input || composing || completion || input.value !== committed) return;
+    onInput(true);
   });
 });
 // 点一下文字（选区变了）就是接受补全：之后按整段文字联想
@@ -1017,6 +1051,7 @@ input.addEventListener('pointerup', () => {
   }
 });
 input.addEventListener('blur', () => {
+  pendingCompletion = null;
   // 离开搜索框时撤销没有确认的补全
   if (dropCompletion()) onInput();
   // 焦点在页面里移到了别处（不是整个页面失去焦点），光标就不再是悄悄放的那一下了
@@ -1027,6 +1062,8 @@ input.addEventListener('blur', () => {
 });
 input.addEventListener('keydown', (e) => {
   if (e.isComposing || e.keyCode === 229) return;
+  // 接下来若确实打了字，input 事件会为新的前缀重新申请补全。
+  if (e.key.length > 1 && !['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(e.key)) pendingCompletion = null;
   switch (e.key) {
     case 'ArrowDown':
       e.preventDefault();
@@ -1261,6 +1298,31 @@ addEventListener(
   { passive: true },
 );
 
+// 右键时钟可直接切换主题，其余区域提供常用入口。
+initContextMenu((target) => {
+  if (clockEl.contains(target)) {
+    return [
+      ...Object.entries(CLOCK_THEMES).map(([id, label]) => ({
+        label,
+        icon: S.clockTheme === id ? 'check' : 'schedule',
+        checked: S.clockTheme === id,
+        onSelect: () => updateSettings({ clockTheme: id }),
+      })),
+      '-',
+      { label: '显示秒', icon: 'restore', checked: S.showSeconds, onSelect: () => updateSettings({ showSeconds: !S.showSeconds }) },
+      { label: '时钟设置', icon: 'tune', onSelect: () => (location.href = settingsUrl('general')) },
+    ];
+  }
+  return [
+    { label: '搜索', icon: 'search', trail: '<kbd>/</kbd>', onSelect: () => { input.focus(); setActive(true); } },
+    { label: '刷新', icon: 'refresh', onSelect: () => location.reload() },
+    '-',
+    { label: '时钟主题', icon: 'schedule', onSelect: () => (location.href = settingsUrl('general')) },
+    { label: '壁纸与配色', icon: 'palette', onSelect: () => (location.href = settingsUrl('appearance')) },
+    { label: '设置', icon: 'settings', onSelect: () => (location.href = settingsUrl()) },
+  ];
+});
+
 // 点击时间打开设置（键盘：Tab 到时间后按回车或空格）
 clockEl.addEventListener('click', () => (location.href = settingsUrl()));
 clockEl.addEventListener('keydown', (e) => {
@@ -1357,16 +1419,14 @@ onSettingsChanged((next) => {
   // 换了界面语言：整页重新载入，所有文案按新语言渲染
   if (setLang(S.language)) return location.reload();
   if (changed(prev, S, ['themeMode', 'seedColor'])) applyTheme(theme());
-  if (changed(prev, S, ['clock24h', 'showSeconds', 'showLunar'])) clock.refresh();
+  if (changed(prev, S, ['clockTheme', 'clock24h', 'showSeconds', 'showLunar'])) clock.refresh();
   if (changed(prev, S, ['weatherEnabled', 'weatherUnit', 'weatherLocation', 'weatherProvider', 'weatherInline'])) renderWeather();
   if (changed(prev, S, ['hitokotoEnabled', 'hitokotoTypes', 'hitokotoSource'])) renderQuote();
-  if (changed(prev, S, ['customSynonyms', 'bookmarksEnabled'])) {
-    indexPromise = null;
-    indexReady = null;
-  }
+  if (changed(prev, S, ['customSynonyms', 'bookmarksEnabled'])) refreshBookmarkIndex();
   if (changed(prev, S, ['panelOrder', 'panelEnabled', 'quickSites', 'quickRows', 'notesShow', 'todoHideDone', 'weatherEnabled', 'weatherLocation']) && active) {
     panels.renderAll();
   }
+  if (S.siteComplete === false && prev.siteComplete !== false) retryCompletion();
   if (changed(prev, S, ['quickAuto', 'siteComplete'])) panels.refreshSites();
   if (override && S.engineEnabled[override] === false) override = null;
   if (changed(prev, S, ['customEngines'])) chip.dataset.eng = '';
@@ -1377,7 +1437,7 @@ onSettingsChanged((next) => {
 
 onWallpaperChanged(() => {
   applyTheme(theme());
-  mountWallpaper(wallpaperEl);
+  mountWallpaper();
 });
 onHistoryChanged(() => {
   if (active) panels.renderSites();

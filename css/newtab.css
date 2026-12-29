@@ -67,29 +67,16 @@ body {
   opacity: 0.34;
 }
 /* 模糊只在聚焦搜索（显示卡片）时生效；平时只显示时间、日期和搜索框，壁纸保持清晰 */
-:root[data-wp] .wp-base,
-.wp-full {
+:root[data-wp] .wp-base {
   inset: calc(var(--wp-blur, 0px) * -2);
+  /* 预览和解码后的图片共用同一层和裁切，不做首屏淡入或重复叠加。 */
+  background-image: var(--wp-img, none);
   background-position: center;
   background-size: cover;
   background-repeat: no-repeat;
   filter: blur(0px);
-  transition: transform 1.2s var(--md-sys-motion-emphasized), opacity 700ms var(--md-sys-motion-standard),
-    filter 560ms var(--md-sys-motion-emphasized);
-}
-/* 首帧：boot.js 先放上缓存的小图，原图解码好后在上面淡入 */
-:root[data-wp] .wp-base {
-  background-image: var(--wp-img, none);
+  transition: transform 1.2s var(--md-sys-motion-emphasized), filter 560ms var(--md-sys-motion-emphasized);
   opacity: 1;
-}
-.wp-full {
-  opacity: 0;
-}
-.wp-full.ready {
-  opacity: 1;
-}
-:root:not([data-wp]) .wp-full {
-  display: none;
 }
 .wp-dim {
   background: #000;
@@ -99,7 +86,7 @@ body {
   opacity: var(--wp-dim, 0);
 }
 /* 聚焦搜索时壁纸轻轻推近 */
-:root[data-wp] .wallpaper:has(~ .stage[data-state="active"]) > :is(.wp-base, .wp-full) {
+:root[data-wp] .wallpaper:has(~ .stage[data-state="active"]) > .wp-base {
   transform: scale(1.035);
   filter: blur(var(--wp-blur, 0px));
 }
@@ -138,41 +125,39 @@ body {
 }
 
 .clock {
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  font-size: clamp(76px, 11.5vw, 164px);
-  line-height: 1;
-  font-weight: 300;
-  letter-spacing: -0.015em;
-  font-variant-numeric: tabular-nums;
-  color: var(--hero-ink);
-  text-shadow: var(--hero-shadow);
-  white-space: nowrap;
+  position: relative;
+  isolation: isolate;
+  font-size: min(19vw, clamp(76px, 11.5vw, 164px), 28vh);
+  text-shadow: var(--face-shadow, var(--hero-shadow));
   transform-origin: 50% 0;
-  transition: transform var(--dur) var(--ease);
-}
-.stage[data-state="active"] .clock {
-  transform: scale(var(--clock-scale, 0.5));
-}
-/* 点击时间打开设置 */
-.clock {
+  transition: transform var(--dur) var(--ease), scale 320ms var(--md-sys-motion-standard);
   pointer-events: auto;
   cursor: pointer;
   border-radius: 24px;
   outline: none;
 }
-.clock:hover {
-  text-shadow: var(--hero-shadow), 0 0 24px color-mix(in srgb, var(--hero-ink) 28%, transparent);
+.stage[data-state="active"] .clock {
+  transform: scale(var(--clock-scale, 0.5));
+}
+/* 独立的渐变光晕：不拼接 text-shadow（无壁纸时为 none），也不覆盖搜索状态的 transform。 */
+.clock::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -0.28em -0.52em;
+  pointer-events: none;
+  background: radial-gradient(ellipse, color-mix(in srgb, var(--hero-ink) 13%, transparent), transparent 72%);
+  opacity: 0;
+  transition: opacity 320ms var(--md-sys-motion-standard);
+}
+.clock:is(:hover, :focus-visible)::before { opacity: 1; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .clock:hover { scale: 1.025; }
+  .clock:active { scale: 0.985; }
 }
 .clock:focus-visible {
   outline: 2px solid var(--hero-ink);
   outline-offset: 6px;
-}
-.clock .hm,
-.clock .sec {
-  display: inline-flex;
-  align-items: baseline;
 }
 /* 每一位数字是一个“窗口”：上下各留出一点余量并做柔和遮罩，滚动时数字从窗口边缘淡入淡出 */
 .clock .dg {
@@ -192,46 +177,29 @@ body {
   right: 0.3em;
   left: 0.3em;
 }
-.clock .colon {
-  display: inline-block;
-  margin: 0 0.02em;
-  transform: translateY(-0.07em);
-}
-/* 空闲时秒数是右侧的小字；进入搜索状态后与时、分同样大小，并以冒号分隔 */
+/* 聚焦时整组秒数随时钟缩放，不另行插入分隔符。 */
 .clock .sec {
-  margin-left: 0.22em;
-  font-size: 0.34em;
-  font-weight: 400;
-  color: var(--hero-ink-2);
-  transition: font-size var(--dur) var(--ease), margin var(--dur) var(--ease), color var(--dur) var(--ease),
-    font-weight var(--dur) var(--ease);
-}
-.clock .sec .colon {
-  max-width: 0;
-  margin: 0;
-  overflow: hidden;
-  opacity: 0;
-  transition: max-width var(--dur) var(--ease), margin var(--dur) var(--ease), opacity 240ms;
+  transition: font-size var(--dur) var(--ease), color var(--dur) var(--ease), font-weight var(--dur) var(--ease);
 }
 .stage[data-state="active"] .clock .sec {
-  margin-left: 0;
   font-size: 1em;
-  font-weight: 300;
-  color: var(--hero-ink);
+  font-weight: inherit;
+  color: inherit;
 }
-.stage[data-state="active"] .clock .sec .colon {
-  max-width: 0.5em;
-  margin: 0 0.02em;
-  opacity: 1;
-  transition-delay: 0ms, 0ms, 120ms;
-}
+.clock .sec .colon { transition: margin-inline var(--dur) var(--ease); }
+.stage[data-state="active"] .clock .sec .colon { margin-inline: 0.04em; }
+.clock[data-clock-theme="tiles"] .ss { transition: min-width var(--dur) var(--ease); }
+.stage[data-state="active"] .clock[data-clock-theme="tiles"] .ss { min-width: 1.55em; }
 .clock .ampm {
   margin-right: 0.4em;
   font-size: 0.2em;
   font-weight: 500;
   letter-spacing: 0.08em;
-  color: var(--hero-ink-2);
+  color: var(--face-secondary);
+  transition: font-size var(--dur) var(--ease);
 }
+.stage[data-state="active"] .clock .ampm { font-size: max(0.2em, 22px); }
+.clock[data-clock-theme="tiles"] .ampm { align-self: center; }
 .clock .ampm.after {
   margin: 0 0 0 0.4em;
 }
